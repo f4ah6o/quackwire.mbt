@@ -11,8 +11,10 @@ pub(all) struct SqlQueryReport {
 }
 
 ///|
-pub fn init_analytics_db() -> @engine.Database {
-  let db = @engine.Database::new()
+pub fn init_analytics_db(
+  vector_size~ : Int32 = @engine.engine_default_vector_size,
+) -> @engine.Database {
+  let db = @engine.Database::with_vector_size(vector_size)
   ignore(
     db.execute(
       "CREATE TABLE telemetry (ts_ms BIGINT, stream_id BIGINT, channel_id BIGINT, subsystem VARCHAR, metric DOUBLE, aux DOUBLE, is_fault BOOLEAN)",

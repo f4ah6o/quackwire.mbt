@@ -53,3 +53,19 @@ Closing or reloading a tab closes the session. Either side times out after
 for that long. The transport also closes if more than 1 MiB of QMux records
 would be awaiting acknowledgment. Reconnect both tabs to start a new connection
 and capture. Export any retained capture before reconnecting.
+
+### Semantic results
+
+Run `npm ci` and `npm run test:semantics` with the project's pinned MoonBit
+toolchain. Reports under `test-results/semantics/` contain the raw probe output
+and the typed comparison for JS, Wasm-GC, and Native. CI publishes the same
+reports. The workload preserves SQL order with ORDER BY, represents 64-bit
+integers as decimal strings within typed columns, and verifies exactly
+representable floating-point inputs and results with no tolerance. The
+browser tests round the simulated trigonometric temperatures to 0.01 °C
+before comparing them so library differences below the displayed precision
+do not affect the check.
+
+The SQL window fixture covers ROWS frames and EXCLUDE CURRENT ROW. The pinned
+engine refuses EXCLUDE GROUP and EXCLUDE TIES, and those cases do not
+contribute to the semantic results.

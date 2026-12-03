@@ -8,9 +8,11 @@
     "build": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs && node scripts/serve.mjs",
     "serve": "node scripts/serve.mjs",
-    "test": "npx playwright test"
+    "test": "npx playwright test",
+    "test:semantics": "node scripts/check-semantics.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.52.0"
+    "@playwright/test": "^1.52.0",
+    "apache-arrow": "^21.2.0"
   }
 }

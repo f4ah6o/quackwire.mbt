@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { tableFromIPC } from 'apache-arrow';
 
 async function connect(page, role, session = 'flight') {
   await page.selectOption('#tab-role', role);
@@ -50,6 +52,22 @@ for (const from of ['js', 'wasm-gc']) {
       await expect(server.locator('#event-log')).toContainText('STREAM_FIN');
       await expect(server.locator('#wire-hex')).not.toHaveText('(empty)');
       await expect(server.locator('#kpi-ticks')).toContainText('5');
+
+      const [download] = await Promise.all([
+        server.waitForEvent('download'),
+        server.click('#btn-export-arrow'),
+      ]);
+      const table = tableFromIPC(await readFile(await download.path()));
+      expect(table.numRows).toBe(20);
+      const propulsion = Array.from(table).filter(row => row.channel_id === 0n);
+      expect(propulsion.map(row => [String(row.ts_ms), row.subsystem,
+        row.metric === null ? null : Number(row.metric.toFixed(2)), row.is_fault])).toEqual([
+        ['100', 'propulsion', 85.95, false],
+        ['200', 'propulsion', null, true],
+        ['300', 'propulsion', null, true],
+        ['400', 'propulsion', null, true],
+        ['500', 'propulsion', 92.87, false],
+      ]);
 
       await server.uncheck('#chk-auto-grant');
       await client.click('#btn-step-10');

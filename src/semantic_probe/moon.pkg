@@ -1,0 +1,7 @@
+import {
+  "f4ah6o/quackwire",
+  "f4ah6o/arrow",
+  "f4ah6o/duckdb/engine",
+}
+
+pkgtype(kind: "executable")

@@ -57,3 +57,12 @@ jobs:
           npx playwright install --with-deps chromium
           npm run build
           npm test
+
+      - name: Compare typed results on JS, Wasm-GC and Native
+        run: npm run test:semantics
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semantic-results
+          path: test-results/semantics/
