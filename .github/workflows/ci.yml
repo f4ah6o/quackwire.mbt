@@ -43,10 +43,10 @@ jobs:
       - name: MoonBit check & unit tests (js, wasm-gc, native)
         run: |
           moon update
-          moon fmt --check
-          moon check --target js
-          moon check --target wasm-gc
-          moon check --target native
+          moon fmt src --check
+          moon check --target js src src/bridge
+          moon check --target wasm-gc src src/bridge
+          moon check --target native src
           moon test --target js -p f4ah6o/quackwire
           moon test --target wasm-gc -p f4ah6o/quackwire
           moon test --target native -p f4ah6o/quackwire
