@@ -1,0 +1,59 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/quackwire/bridge"
+
+// Values
+pub fn qw_bench(Int32) -> Int32
+
+pub fn qw_configure_charts(Double, Double, Double, Double) -> Unit
+
+pub fn qw_export_arrow() -> Int32
+
+pub fn qw_grant_credit(Int32) -> Int32
+
+pub fn qw_hover(Double) -> Int32
+
+pub fn qw_init(Double, Double, Double, Double, Int32) -> Int32
+
+pub fn qw_inject_dropout(Int32) -> Int32
+
+pub fn qw_input_byte(Int32, Int32) -> Unit
+
+pub fn qw_input_size(Int32) -> Unit
+
+pub fn qw_load_font() -> Unit
+
+pub fn qw_output_byte(Int32) -> Int32
+
+pub fn qw_pixel_byte(Int32) -> Int32
+
+pub fn qw_pixel_rgba(Int32) -> Int32
+
+pub fn qw_render_bottom() -> Int32
+
+pub fn qw_render_top() -> Int32
+
+pub fn qw_reset(Int32) -> Int32
+
+pub fn qw_run_sql() -> Int32
+
+pub fn qw_send_ping() -> Int32
+
+pub fn qw_set_auto_grant(Int32) -> Int32
+
+pub fn qw_set_mtu(Int32) -> Int32
+
+pub fn qw_set_zoom(Int32, Double, Double) -> Int32
+
+pub fn qw_state_snapshot() -> Int32
+
+pub fn qw_tick(Int32) -> Int32
+
+pub fn qw_trigger_reset_at() -> Int32
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

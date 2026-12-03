@@ -1,0 +1,11 @@
+import {
+  "f4ah6o/qmux",
+  "f4ah6o/arrow",
+  "f4ah6o/arrow/ipc",
+  "f4ah6o/duckdb/engine",
+  "f4ah6o/uplot.mbt" @uplot,
+  "mizchi/canvas",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/math",
+}

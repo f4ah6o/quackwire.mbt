@@ -1,0 +1,156 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/quackwire"
+
+import {
+  "f4ah6o/arrow",
+  "f4ah6o/duckdb/engine",
+  "f4ah6o/qmux",
+  "f4ah6o/uplot.mbt",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn decode_telemetry_stream(Bytes) -> Array[@arrow.RecordBatch] raise @arrow.ArrowError
+
+pub fn default_sql_preset() -> String
+
+pub fn encode_telemetry_stream(Array[TelemetrySample]) -> (Bytes, @arrow.RecordBatch) raise @arrow.ArrowError
+
+pub fn export_arrow_file(Array[@arrow.RecordBatch]) -> Bytes raise @arrow.ArrowError
+
+pub fn hex_preview(Bytes, Int32) -> String
+
+pub fn ingest_arrow_batch(@engine.Database, Int64, @arrow.RecordBatch) -> Int32 raise @arrow.ArrowError
+
+pub fn ingest_qmux_events(@engine.Database, Int64, Array[WireLogEntry], Int64, Int64) -> Int64
+
+pub fn init_analytics_db() -> @engine.Database
+
+pub fn query_rolling_overlay(@engine.Database) -> Map[Int64, Double]
+
+pub fn run_headless_workload(Int32, Bytes) -> Int32 raise
+
+pub fn run_sql_script(@engine.Database, String) -> SqlQueryReport
+
+pub fn telemetry_schema() -> @arrow.Schema raise @arrow.ArrowError
+
+// Errors
+
+// Types and methods
+pub(all) struct ChartDeck {
+  mut width : Double
+  mut top_height : Double
+  mut bottom_height : Double
+  mut dpr : Double
+  mut font : Bytes
+  mut top_chart : @uplot.mbt.Chart?
+  mut bottom_chart : @uplot.mbt.Chart?
+  mut zoom_range : @uplot.mbt.Range?
+}
+pub fn ChartDeck::configure(Self, Double, Double, Double, Double, Bytes) -> Unit raise @uplot.mbt.ChartError
+pub fn ChartDeck::hover_readout(Self, Double, Array[Double], Array[@uplot.mbt.Sample], Array[@uplot.mbt.Sample], Array[@uplot.mbt.Sample], Array[@uplot.mbt.Sample]) -> @json.Json
+pub fn ChartDeck::new() -> Self
+pub fn ChartDeck::set_zoom(Self, @uplot.mbt.Range?) -> Unit raise @uplot.mbt.ChartError
+pub fn ChartDeck::update_series(Self, Array[Double], Array[@uplot.mbt.Sample], Array[@uplot.mbt.Sample], Array[@uplot.mbt.Sample], Array[@uplot.mbt.Sample]) -> Unit raise @uplot.mbt.ChartError
+
+pub(all) struct FlightRecorder {
+  mut link : LinkLab
+  mut db : @engine.Database
+  charts : ChartDeck
+  mut tick_count : Int64
+  mut now_ms : Int64
+  mut event_seq : Int64
+  mut next_dropout_ticks : Int32
+  mut decoded_batches_count : Int64
+  mut ingested_rows_count : Int64
+  recorded_batches : Array[@arrow.RecordBatch]
+  timeline_sec : Array[Double]
+  series_raw_temp : Array[@uplot.mbt.Sample]
+  series_sql_smooth : Array[@uplot.mbt.Sample]
+  series_credit_kib : Array[@uplot.mbt.Sample]
+  series_used_kib : Array[@uplot.mbt.Sample]
+  timeline_ts_ms : Array[Int64]
+  mut active_sql : String
+  mut last_sql_report : SqlQueryReport
+}
+pub fn FlightRecorder::execute_user_sql(Self, String) -> SqlQueryReport
+pub fn FlightRecorder::manual_grant_credit(Self, Int64) -> Unit raise
+pub fn FlightRecorder::new() -> Self raise
+pub fn FlightRecorder::reset(Self) -> Unit raise
+pub fn FlightRecorder::send_ping(Self) -> Unit raise
+pub fn FlightRecorder::state_json(Self) -> @json.Json
+pub fn FlightRecorder::step_ticks(Self, Int32, refresh? : Bool) -> Unit raise
+pub fn FlightRecorder::trigger_reset_at_demo(Self) -> Unit raise
+
+pub(all) struct LinkLab {
+  client : @qmux.Connection
+  server : @qmux.Connection
+  mut mtu : Int32
+  mut auto_grant : Bool
+  mut server_max_data : Int64
+  mut server_max_uni_streams : Int64
+  mut rx_consumed_bytes : Int64
+  mut total_wire_records : Int64
+  mut total_wire_bytes : Int64
+  mut blocked_events : Int64
+  mut reset_at_events : Int64
+  mut datagram_events : Int64
+  mut last_ping_id : Int64
+  mut last_pong_id : Int64
+  mut last_rtt_ms : Double
+  mut ping_sent_ms : Int64
+  mut last_wire_sample : Bytes
+  pending_sends : Array[PendingSend]
+  rx_buffers : Map[Int64, @buffer.Buffer]
+  events : Array[WireLogEntry]
+}
+pub fn LinkLab::enqueue_ipc_stream(Self, Bytes, Int64) -> (Int64?, Array[(Int64, Bytes)], Array[WireLogEntry]) raise @qmux.QmuxError
+pub fn LinkLab::flush_and_pump(Self, Int64) -> Array[(Int64, Bytes)] raise @qmux.QmuxError
+pub fn LinkLab::grant_credit(Self, Int64, Int64) -> (Array[(Int64, Bytes)], Array[WireLogEntry]) raise @qmux.QmuxError
+pub fn LinkLab::new(initial_max_data? : Int64) -> Self raise @qmux.QmuxError
+pub fn LinkLab::queued_client_bytes(Self) -> Int64
+pub fn LinkLab::send_heartbeat_datagram(Self, String, Int64) -> Array[WireLogEntry] raise @qmux.QmuxError
+pub fn LinkLab::send_ping_probe(Self, Int64) -> Array[WireLogEntry] raise @qmux.QmuxError
+pub fn LinkLab::set_auto_grant(Self, Bool) -> Unit
+pub fn LinkLab::set_mtu(Self, Int32) -> Unit
+pub fn LinkLab::trigger_partial_reset_burst(Self, Bytes, Int64) -> (Array[(Int64, Bytes)], Array[WireLogEntry]) raise @qmux.QmuxError
+
+pub(all) struct PendingSend {
+  stream_id : Int64
+  payload : Bytes
+  mut offset : Int32
+  fin : Bool
+}
+
+pub(all) struct SqlQueryReport {
+  ok : Bool
+  error : String
+  columns : Array[String]
+  types : Array[String]
+  rows : Array[Array[String]]
+  row_count : Int32
+  logical_plan : String
+  physical_plan : String
+}
+
+pub(all) struct TelemetrySample {
+  ts_ms : Int64
+  channel_id : Int64
+  subsystem : String
+  metric : Double?
+  aux : Double
+  is_fault : Bool
+}
+
+pub(all) struct WireLogEntry {
+  ts_ms : Int64
+  stream_id : Int64
+  kind : String
+  bytes : Int64
+  detail : String
+}
+
+// Type aliases
+
+// Traits

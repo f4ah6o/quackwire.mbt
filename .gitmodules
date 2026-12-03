@@ -1,0 +1,12 @@
+[submodule "vendor/QMux.mbt"]
+	path = vendor/QMux.mbt
+	url = https://github.com/f4ah6o/QMux.mbt.git
+[submodule "vendor/arrow.mbt"]
+	path = vendor/arrow.mbt
+	url = https://github.com/f4ah6o/arrow.mbt.git
+[submodule "vendor/duckdb.mbt"]
+	path = vendor/duckdb.mbt
+	url = https://github.com/f4ah6o/duckdb.mbt.git
+[submodule "vendor/uPlot.mbt"]
+	path = vendor/uPlot.mbt
+	url = https://github.com/f4ah6o/uPlot.mbt.git

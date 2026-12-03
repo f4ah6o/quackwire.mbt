@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install pinned MoonBit 1.0.0-rc1+3c0520448
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=1.0.0-rc1%2B3c0520448
+          dest="$RUNNER_TEMP/moonbit"
+          mkdir -p "$dest/lib"
+          curl -fsSL "https://cli.moonbitlang.com/binaries/$version/moonbit-linux-x86_64.tar.gz" -o "$RUNNER_TEMP/tools.tgz"
+          curl -fsSL "https://cli.moonbitlang.com/cores/core-$version.tar.gz" -o "$RUNNER_TEMP/core.tgz"
+          echo "113527a9037fe12e463e6ac1e7698116bf703730243096328e4ac7e2774307c0  $RUNNER_TEMP/tools.tgz" | sha256sum --check
+          echo "a3f7d82f1195e28ad9aad7b9b8b4cbca490cbf8146b306a376ea3beba4173751  $RUNNER_TEMP/core.tgz" | sha256sum --check
+          tar xf "$RUNNER_TEMP/tools.tgz" -C "$dest"
+          tar xf "$RUNNER_TEMP/core.tgz" -C "$dest/lib"
+          chmod +x "$dest/bin/"* "$dest/bin/internal/tcc"
+          "$dest/bin/moon" -C "$dest/lib/core" bundle --warn-list -a --all
+          echo "$dest/bin" >> "$GITHUB_PATH"
+          echo "MOON_HOME=$dest" >> "$GITHUB_ENV"
+
+      - name: MoonBit check & unit tests (js, wasm-gc, native)
+        run: |
+          moon update
+          moon fmt --check
+          moon check --target js
+          moon check --target wasm-gc
+          moon check --target native
+          moon test --target js -p f4ah6o/quackwire
+          moon test --target wasm-gc -p f4ah6o/quackwire
+          moon test --target native -p f4ah6o/quackwire
+
+      - name: Build web bundle & run Playwright E2E
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+          npm run build
+          npm test

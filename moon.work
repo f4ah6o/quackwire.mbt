@@ -1,0 +1,7 @@
+members = [
+  ".",
+  "vendor/QMux.mbt",
+  "vendor/arrow.mbt",
+  "vendor/duckdb.mbt",
+  "vendor/uPlot.mbt",
+]
