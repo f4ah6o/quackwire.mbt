@@ -82,13 +82,35 @@ pub fn export_arrow_file(
 ) -> Bytes raise @arrow.ArrowError {
   let schema = telemetry_schema()
   let ro = ReadOnlyArray::from_array(batches)
-  @ipc.write_file(schema, ro, metadata=[
+  let metadata : Array[@arrow.KeyValue] = [
     { key: b"format", value: Some(b"quackwire-blackbox-capture"), },
     {
       key: b"batches",
       value: Some(@utf8.encode(batches.length().to_string())),
     },
-  ])
+  ]
+  let mut min_ts : Int64? = None
+  let mut max_ts : Int64? = None
+  for batch in batches {
+    let timestamps = @arrow.PrimitiveArray::signed(batch.columns[0])
+    for i in 0L..<batch.num_rows {
+      if timestamps.get(i) is Some(ts) {
+        min_ts = Some(min_ts.unwrap_or(ts).min(ts))
+        max_ts = Some(max_ts.unwrap_or(ts).max(ts))
+      }
+    }
+  }
+  if min_ts is Some(minimum) && max_ts is Some(maximum) {
+    metadata.push({
+      key: b"min_ts_ms",
+      value: Some(@utf8.encode(minimum.to_string())),
+    })
+    metadata.push({
+      key: b"max_ts_ms",
+      value: Some(@utf8.encode(maximum.to_string())),
+    })
+  }
+  @ipc.write_file(schema, ro, metadata=ReadOnlyArray::from_array(metadata))
 }
 
 ///|

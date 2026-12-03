@@ -1,4 +1,34 @@
 ///|
+pub(all) struct CaptureLimits {
+  batches : Int32
+  ipc_bytes : Int32
+  telemetry_rows : Int32
+  event_rows : Int32
+  link : LinkLimits
+}
+
+///|
+pub fn CaptureLimits::default() -> CaptureLimits {
+  {
+    batches: 512,
+    ipc_bytes: 4194304,
+    telemetry_rows: 2048,
+    event_rows: 512,
+    link: LinkLimits::default(),
+  }
+}
+
+///|
+pub(all) struct RetainedStream {
+  stream_id : Int64
+  bytes : Int32
+  rows : Int32
+  batches : Int32
+  min_ts_ms : Int64?
+  max_ts_ms : Int64?
+}
+
+///|
 pub(all) struct FlightRecorder {
   mut link : LinkLab
   mut db : @engine.Database
@@ -10,6 +40,13 @@ pub(all) struct FlightRecorder {
   mut decoded_batches_count : Int64
   mut ingested_rows_count : Int64
   recorded_batches : Array[@arrow.RecordBatch]
+  limits : CaptureLimits
+  retained_streams : Array[RetainedStream]
+  mut retained_bytes : Int32
+  mut retained_rows : Int32
+  mut evicted_batches : Int64
+  mut evicted_rows : Int64
+  mut evicted_events : Int64
   timeline_sec : Array[Double]
   series_raw_temp : Array[@uplot.Sample]
   series_sql_smooth : Array[@uplot.Sample]
@@ -37,8 +74,18 @@ pub fn default_sql_preset() -> String {
 }
 
 ///|
-pub fn FlightRecorder::new(role~ : LinkRole = Loopback) -> FlightRecorder raise {
-  let link = LinkLab::new(initial_max_data=14336L, role~)
+pub fn FlightRecorder::new(
+  role~ : LinkRole = Loopback,
+  limits~ : CaptureLimits = CaptureLimits::default(),
+) -> FlightRecorder raise {
+  let limits = {
+    ..limits,
+    batches: limits.batches.max(1),
+    ipc_bytes: limits.ipc_bytes.max(1),
+    telemetry_rows: limits.telemetry_rows.max(1),
+    event_rows: limits.event_rows.max(1),
+  }
+  let link = LinkLab::new(initial_max_data=14336L, role~, limits=limits.link)
   let db = init_analytics_db()
   let charts = ChartDeck::new()
   let preset = default_sql_preset()
@@ -60,6 +107,13 @@ pub fn FlightRecorder::new(role~ : LinkRole = Loopback) -> FlightRecorder raise 
     decoded_batches_count: 0L,
     ingested_rows_count: 0L,
     recorded_batches: [],
+    limits,
+    retained_streams: [],
+    retained_bytes: 0,
+    retained_rows: 0,
+    evicted_batches: 0L,
+    evicted_rows: 0L,
+    evicted_events: 0L,
     timeline_sec: [],
     series_raw_temp: [],
     series_sql_smooth: [],
@@ -79,7 +133,11 @@ pub fn FlightRecorder::reset(self : FlightRecorder) -> Unit raise {
   let th = self.charts.top_height
   let bh = self.charts.bottom_height
   let dpr = self.charts.dpr
-  self.link = LinkLab::new(initial_max_data=14336L, role=self.link.role)
+  self.link = LinkLab::new(
+    initial_max_data=14336L,
+    role=self.link.role,
+    limits=self.limits.link,
+  )
   self.db = init_analytics_db()
   self.tick_count = 0L
   self.now_ms = 0L
@@ -87,6 +145,12 @@ pub fn FlightRecorder::reset(self : FlightRecorder) -> Unit raise {
   self.decoded_batches_count = 0L
   self.ingested_rows_count = 0L
   self.recorded_batches.clear()
+  self.retained_streams.clear()
+  self.retained_bytes = 0
+  self.retained_rows = 0
+  self.evicted_batches = 0L
+  self.evicted_rows = 0L
+  self.evicted_events = 0L
   self.timeline_sec.clear()
   self.series_raw_temp.clear()
   self.series_sql_smooth.clear()
@@ -169,27 +233,121 @@ fn FlightRecorder::consume_completed_streams(
   for pair in completed {
     let (stream_id, ipc_bytes) = pair
     let batches = decode_telemetry_stream(ipc_bytes)
+    if batches.is_empty() {
+      continue
+    }
+    let mut rows = 0L
+    let mut min_ts_ms : Int64? = None
+    let mut max_ts_ms : Int64? = None
+    if batches.length() > self.limits.batches ||
+      ipc_bytes.length() > self.limits.ipc_bytes {
+      raise @arrow.ArrowError::LimitExceeded("capture_stream_limit")
+    }
     for batch in batches {
-      self.decoded_batches_count = self.decoded_batches_count + 1L
-      if self.recorded_batches.length() < 512 {
-        self.recorded_batches.push(batch)
+      if batch.num_rows > self.limits.telemetry_rows.to_int64() - rows {
+        raise @arrow.ArrowError::LimitExceeded("capture_row_limit")
       }
-      let rows = ingest_arrow_batch(self.db, stream_id, batch)
-      self.ingested_rows_count = self.ingested_rows_count + rows.to_int64()
-      if self.link.role == Receiver {
-        let timestamps = @arrow.PrimitiveArray::signed(batch.columns[0])
-        let channels = @arrow.PrimitiveArray::signed(batch.columns[1])
-        let metrics = @arrow.PrimitiveArray::float64(batch.columns[3])
-        for row = 0L; row < batch.num_rows; row = row + 1L {
-          if channels.get(row) is Some(0L) && timestamps.get(row) is Some(ts) {
+      validate_telemetry_batch(batch)
+      rows += batch.num_rows
+    }
+    self.make_capture_room(batches.length(), rows.to_int(), ipc_bytes.length())
+    for batch in batches {
+      let appended = append_telemetry_batch(self.db, stream_id, batch)
+      self.decoded_batches_count += 1L
+      self.ingested_rows_count += appended.to_int64()
+      self.recorded_batches.push(batch)
+      let timestamps = @arrow.PrimitiveArray::signed(batch.columns[0])
+      let channels = @arrow.PrimitiveArray::signed(batch.columns[1])
+      let metrics = @arrow.PrimitiveArray::float64(batch.columns[3])
+      for row in 0L..<batch.num_rows {
+        if timestamps.get(row) is Some(ts) {
+          min_ts_ms = Some(min_ts_ms.unwrap_or(ts).min(ts))
+          max_ts_ms = Some(max_ts_ms.unwrap_or(ts).max(ts))
+          if self.link.role == Receiver && channels.get(row) is Some(0L) {
             self.now_ms = ts
-            self.tick_count = self.tick_count + 1L
+            self.tick_count += 1L
             self.append_point(ts, metrics.get(row))
           }
         }
       }
     }
+    self.retained_streams.push({
+      stream_id,
+      bytes: ipc_bytes.length(),
+      rows: rows.to_int(),
+      batches: batches.length(),
+      min_ts_ms,
+      max_ts_ms,
+    })
+    self.retained_bytes += ipc_bytes.length()
+    self.retained_rows += rows.to_int()
   }
+}
+
+///|
+fn FlightRecorder::make_capture_room(
+  self : FlightRecorder,
+  batches : Int32,
+  rows : Int32,
+  bytes : Int32,
+) -> Unit raise {
+  while self.recorded_batches.length() > self.limits.batches - batches ||
+        self.retained_rows > self.limits.telemetry_rows - rows ||
+        self.retained_bytes > self.limits.ipc_bytes - bytes {
+    let oldest = self.retained_streams[0]
+    self.discard_prefix("telemetry", oldest.rows)
+    ignore(self.retained_streams.remove(0))
+    for _ in 0..<oldest.batches {
+      ignore(self.recorded_batches.remove(0))
+    }
+    self.retained_bytes -= oldest.bytes
+    self.retained_rows -= oldest.rows
+    self.evicted_batches += oldest.batches.to_int64()
+    self.evicted_rows += oldest.rows.to_int64()
+  }
+}
+
+///|
+fn FlightRecorder::discard_prefix(
+  self : FlightRecorder,
+  table : String,
+  rows : Int32,
+) -> Unit raise @arrow.ArrowError {
+  match self.db.discard_table_prefix(table, rows) {
+    Ok(_) => ()
+    Err(detail) => raise Invalid(detail)
+  }
+}
+
+///|
+fn FlightRecorder::record_events(
+  self : FlightRecorder,
+  events : Array[WireLogEntry],
+) -> Unit raise {
+  if events.is_empty() {
+    return
+  }
+  self.event_seq = ingest_qmux_events(
+    self.db,
+    self.event_seq,
+    events,
+    self.link.server_max_data,
+    self.link.queued_client_bytes(),
+  )
+  let cutoff = self.event_seq - self.limits.event_rows.to_int64()
+  if cutoff > self.evicted_events {
+    self.discard_prefix("qmux_events", (cutoff - self.evicted_events).to_int())
+    self.evicted_events = cutoff
+  }
+}
+
+///|
+fn FlightRecorder::rollback_tick(
+  self : FlightRecorder,
+  previous_time : Int64,
+) -> Unit {
+  self.tick_count -= 1L
+  self.now_ms = previous_time
 }
 
 ///|
@@ -221,43 +379,34 @@ pub fn FlightRecorder::step_ticks(
   let count = if steps < 1 { 1 } else { steps }
   let mut step = 0
   while step < count {
-    step = step + 1
-    self.tick_count = self.tick_count + 1L
+    step += 1
+    let previous_time = self.now_ms
+    self.tick_count += 1L
     self.now_ms = self.tick_count * 100L
     let is_dropout = self.next_dropout_ticks > 0
-    if self.next_dropout_ticks > 0 {
-      self.next_dropout_ticks = self.next_dropout_ticks - 1
-    }
     let samples = self.synthesize_samples(self.now_ms, is_dropout)
     let (ipc_bytes, _) = encode_telemetry_stream(samples)
     let (stream, completed, delta_events) = self.link.enqueue_ipc_stream(
       ipc_bytes,
       self.now_ms,
     )
-    if self.link.role == Sender && stream is None {
-      raise WireError("No stream credit for telemetry")
-    }
     self.consume_completed_streams(completed)
-    let queued = self.link.queued_client_bytes()
-    self.event_seq = ingest_qmux_events(
-      self.db,
-      self.event_seq,
-      delta_events,
-      self.link.server_max_data,
-      queued,
-    )
+    self.record_events(delta_events)
+    if stream is None {
+      self.rollback_tick(previous_time)
+      break
+    }
+    if is_dropout {
+      self.next_dropout_ticks -= 1
+    }
 
     if self.tick_count % 6L == 0L {
-      let dg_events = self.link.send_heartbeat_datagram(
-        "hb#" + self.tick_count.to_string() + " q=" + queued.to_string() + "B",
-        self.now_ms,
-      )
-      self.event_seq = ingest_qmux_events(
-        self.db,
-        self.event_seq,
-        dg_events,
-        self.link.server_max_data,
-        queued,
+      let queued = self.link.queued_client_bytes()
+      self.record_events(
+        self.link.send_heartbeat_datagram(
+          "hb#" + self.tick_count.to_string() + " q=" + queued.to_string() + "B",
+          self.now_ms,
+        ),
       )
     }
 
@@ -265,7 +414,7 @@ pub fn FlightRecorder::step_ticks(
       self.append_point(self.now_ms, samples[0].metric)
     }
   }
-  if refresh {
+  if refresh && self.link.role != Sender {
     self.refresh_visuals()
   }
 }
@@ -278,13 +427,7 @@ pub fn FlightRecorder::manual_grant_credit(
   let (completed, events) = self.link.grant_credit(delta_bytes, self.now_ms)
   self.consume_completed_streams(completed)
   let queued = self.link.queued_client_bytes()
-  self.event_seq = ingest_qmux_events(
-    self.db,
-    self.event_seq,
-    events,
-    self.link.server_max_data,
-    queued,
-  )
+  self.record_events(events)
   if !self.series_credit_kib.is_empty() {
     let last = self.series_credit_kib.length() - 1
     self.series_credit_kib[last] = Value(
@@ -301,6 +444,7 @@ pub fn FlightRecorder::manual_grant_credit(
 pub fn FlightRecorder::trigger_reset_at_demo(
   self : FlightRecorder,
 ) -> Unit raise {
+  let previous_time = self.now_ms
   self.tick_count = self.tick_count + 1L
   self.now_ms = self.tick_count * 100L
   let samples = self.synthesize_samples(self.now_ms, false)
@@ -310,15 +454,11 @@ pub fn FlightRecorder::trigger_reset_at_demo(
     self.now_ms,
   )
   self.consume_completed_streams(completed)
-  let queued = self.link.queued_client_bytes()
-  self.event_seq = ingest_qmux_events(
-    self.db,
-    self.event_seq,
-    events,
-    self.link.server_max_data,
-    queued,
-  )
-  if self.link.role == Loopback {
+  self.record_events(events)
+  if self.link.send_status != "" {
+    self.rollback_tick(previous_time)
+  }
+  if self.link.role == Loopback && self.link.send_status == "" {
     self.append_point(self.now_ms, samples[0].metric)
   }
   self.refresh_visuals()
@@ -328,13 +468,7 @@ pub fn FlightRecorder::trigger_reset_at_demo(
 pub fn FlightRecorder::send_ping(self : FlightRecorder) -> Unit raise {
   self.now_ms = self.now_ms + 5L
   let events = self.link.send_ping_probe(self.now_ms)
-  self.event_seq = ingest_qmux_events(
-    self.db,
-    self.event_seq,
-    events,
-    self.link.server_max_data,
-    self.link.queued_client_bytes(),
-  )
+  self.record_events(events)
   self.last_sql_report = run_sql_script(self.db, self.active_sql)
 }
 
@@ -402,6 +536,8 @@ pub fn FlightRecorder::state_json(self : FlightRecorder) -> Json {
     "datagram_events": Json::number(self.link.datagram_events.to_double()),
     "last_pong_id": Json::number(self.link.last_pong_id.to_double()),
     "last_rtt_ms": Json::number(self.link.last_rtt_ms),
+    "capture": self.capture_json(),
+    "send_status": Json::string(self.link.send_status),
     "decoded_batches": Json::number(self.decoded_batches_count.to_double()),
     "ingested_rows": Json::number(self.ingested_rows_count.to_double()),
     "wire_hex": Json::string(hex_preview(self.link.last_wire_sample, 96)),
@@ -475,13 +611,7 @@ pub fn FlightRecorder::receive_wire(
     self.now_ms,
   )
   self.consume_completed_streams(completed)
-  self.event_seq = ingest_qmux_events(
-    self.db,
-    self.event_seq,
-    events,
-    self.link.server_max_data,
-    self.link.queued_client_bytes(),
-  )
+  self.record_events(events)
   if self.link.role == Receiver && (!completed.is_empty() || !events.is_empty()) {
     self.refresh_visuals()
   }
@@ -493,4 +623,41 @@ pub fn FlightRecorder::send_wire_ping(
   elapsed_ms : Int64,
 ) -> Unit raise {
   ignore(self.link.send_ping_probe(elapsed_ms))
+}
+
+///|
+fn FlightRecorder::capture_json(self : FlightRecorder) -> Json {
+  let mut min_ts : Int64? = None
+  let mut max_ts : Int64? = None
+  for stream in self.retained_streams {
+    if stream.min_ts_ms is Some(ts) {
+      min_ts = Some(min_ts.unwrap_or(ts).min(ts))
+    }
+    if stream.max_ts_ms is Some(ts) {
+      max_ts = Some(max_ts.unwrap_or(ts).max(ts))
+    }
+  }
+  Json::object({
+    "retained_rows": Json::number(self.retained_rows.to_double()),
+    "retained_batches": Json::number(self.recorded_batches.length().to_double()),
+    "retained_ipc_bytes": Json::number(self.retained_bytes.to_double()),
+    "evicted_rows": Json::number(self.evicted_rows.to_double()),
+    "evicted_batches": Json::number(self.evicted_batches.to_double()),
+    "evicted_events": Json::number(self.evicted_events.to_double()),
+    "wire_log_evicted": Json::number(
+      (self.link.event_count - self.link.events.length().to_int64()).to_double(),
+    ),
+    "min_ts_ms": min_ts
+    .map(ts => Json::number(ts.to_double()))
+    .unwrap_or(Json::null()),
+    "max_ts_ms": max_ts
+    .map(ts => Json::number(ts.to_double()))
+    .unwrap_or(Json::null()),
+    "buffered_receive_bytes": Json::number(
+      self.link.buffered_receive_bytes.to_double(),
+    ),
+    "pending_send_bytes": Json::number(self.link.pending_bytes().to_double()),
+    "rejected_sends": Json::number(self.link.rejected_sends.to_double()),
+    "opened_streams": Json::number(self.link.opened_streams.to_double()),
+  })
 }

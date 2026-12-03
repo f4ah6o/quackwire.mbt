@@ -3,6 +3,13 @@ import { openTabTransport } from './tab-transport.js';
 
 const I18N = {
   ja: {
+    retention: (batches, rows, evicted) => `保持 ${batches} バッチ・${rows} 行 · 退役 ${evicted} 行`,
+    backpressure: {
+      stream_limit: 'セッションのストリーム上限 · 新規キャプチャに切り替えてください',
+      send_queue_limit: '送信キューが満杯 · 受信枠を広げてから再開してください',
+      stream_credit: 'ストリーム枠の応答待ち',
+      stream_too_large: 'ストリームが受信サイズ上限を超えています',
+    },
     tabRole: '接続モード',
     tabLocal: '単一タブ',
     tabClient: '二タブ · 送信側',
@@ -76,6 +83,13 @@ const I18N = {
       `-- 論理プラン (${rows} 行)\n${lp || '(なし)'}\n\n-- 物理プラン (ベクトル化実行)\n${pp || '(なし)'}`,
   },
   en: {
+    retention: (batches, rows, evicted) => `Retained: ${batches} batches, ${rows} rows · evicted: ${evicted} rows`,
+    backpressure: {
+      stream_limit: 'Session stream limit reached · start a new capture',
+      send_queue_limit: 'Send queue full · resume after granting credit',
+      stream_credit: 'Waiting for stream credit',
+      stream_too_large: 'Stream exceeds the receive size limit',
+    },
     tabRole: 'Connection mode',
     tabLocal: 'Single tab',
     tabClient: 'Two tabs · sender',
@@ -291,6 +305,7 @@ const tabForm = document.querySelector('#tab-session-form');
 const roleSelect = document.querySelector('#tab-role');
 const sessionInput = document.querySelector('#tab-session-id');
 const statusOutput = document.querySelector('#tab-status');
+const captureStatus = document.querySelector('#capture-status');
 const connectButton = document.querySelector('#tab-connect');
 const disconnectButton = document.querySelector('#tab-disconnect');
 let tabTransport = null;
@@ -364,6 +379,14 @@ function renderState(state) {
   if (!state) return;
   lastState = state;
   const dict = t();
+  const capture = state.capture;
+  captureStatus.textContent = dict.backpressure[state.send_status]
+    || (tabRole !== 'client' ? dict.retention(capture.retained_batches, capture.retained_rows, capture.evicted_rows) : '');
+  if (capture.min_ts_ms !== null) {
+    captureStatus.title = `${capture.min_ts_ms}–${capture.max_ts_ms} ms · ${formatKiB(capture.retained_ipc_bytes)}`;
+  } else {
+    captureStatus.removeAttribute('title');
+  }
   const sec = (state.now_ms / 1000).toFixed(1);
   els.kpiTime.textContent = `${sec} s`;
   els.kpiTicks.textContent = dict.ticksFmt(state.tick_count, currentTarget.toUpperCase());
@@ -497,12 +520,15 @@ function setTabStatus(status, detail = '') {
 function runTransportAction(action) {
   if (!runtime) return;
   if (tabRole === 'loopback') {
-    paintAll(action());
+    const state = action();
+    if (state.send_status) stopPlayback();
+    paintAll(state);
     return;
   }
   if (tabStatus !== 'ready') return;
   try {
-    action();
+    const state = action();
+    if (state.send_status) stopPlayback();
     tabTransport.send(runtime.wireRecords(performance.now()));
     paintAll(runtime.snapshot());
   } catch (error) {

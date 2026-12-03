@@ -44,6 +44,14 @@ pub fn ingest_arrow_batch(
   stream_id : Int64,
   batch : @arrow.RecordBatch,
 ) -> Int32 raise @arrow.ArrowError {
+  validate_telemetry_batch(batch)
+  append_telemetry_batch(db, stream_id, batch)
+}
+
+///|
+fn validate_telemetry_batch(
+  batch : @arrow.RecordBatch,
+) -> Unit raise @arrow.ArrowError {
   let expected = telemetry_schema()
   if batch.schema.fields.length() != expected.fields.length() ||
     batch.columns.length() != expected.fields.length() {
@@ -63,6 +71,14 @@ pub fn ingest_arrow_batch(
     raise LimitExceeded("telemetry batch exceeds engine row limit")
   }
   batch.validate_full()
+}
+
+///|
+fn append_telemetry_batch(
+  db : @engine.Database,
+  stream_id : Int64,
+  batch : @arrow.RecordBatch,
+) -> Int32 raise @arrow.ArrowError {
   let rows = batch.num_rows.to_int()
   let timestamps = @arrow.PrimitiveArray::signed(batch.columns[0])
   let channels = @arrow.PrimitiveArray::signed(batch.columns[1])

@@ -85,3 +85,33 @@ per operation measured 0.48 ms scalar vs 2.96 ms columnar at 4 rows per batch
 and 293.18 ms scalar vs 79.44 ms columnar at 1024 rows per batch
 (about 100k vs 16k and 42k vs 155k rows/s, respectively). Both timings
 include database setup. Allocation and memory were not measured.
+
+### Capture retention and backpressure
+
+The default capture retains up to 512 Arrow batches, 4 MiB of retained IPC
+stream payloads, 2,048 telemetry rows and 512 SQL event rows. It evicts
+whole completed streams in arrival order, so the telemetry SQL table and
+Arrow export cover the same retained streams. The Arrow footer records the
+minimum and maximum retained sample timestamps. The chart separately keeps
+240 points. The protocol inspector keeps 512 recent events and displays 28.
+
+The sender admits at most 256 KiB of queued stream payloads, including the
+sent prefix of any still-queued stream. The receiver's MAX_DATA window
+limits incomplete Arrow payloads to 256 KiB. The application rejects new
+sends before opening a stream if its queue is full and exposes the reason
+and count. Advance receiver credit and resume playback to recover. The
+lifetime limit is 4,096 QMux unidirectional streams per connection because
+the pinned QMux implementation retains per-stream state. Reset the local
+demo or reconnect both browser tabs to start another capture. Export any
+needed data first.
+
+`npm run build && npm run profile:retention` runs the browser memory and
+latency profile. In one headless Chromium 158 run with 768 four-row batches,
+logical IPC retention stayed at 663,552 bytes from batch 512 onward.
+Post-GC renderer isolate heap from batch 512 to 768 rose from 9.60 to
+9.73 MB for JS and 4.29 to 4.37 MB for Wasm-GC. Processing the last 128
+batches took 2.62 ms/batch on JS and 0.47 ms/batch on Wasm-GC, including
+periodic SQL refresh and state serialization. The CDP heap metric covers
+the renderer isolate and is distinct from logical payload sizes and
+process RSS. The profile measures capture traffic. Arbitrary user SQL can
+allocate its own tables and query state outside these capture limits.
