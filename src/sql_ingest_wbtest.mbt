@@ -1,0 +1,183 @@
+///|
+fn ingest_arrow_batch_reference(
+  db : @engine.Database,
+  stream_id : Int64,
+  batch : @arrow.RecordBatch,
+) -> Int32 raise @arrow.ArrowError {
+  guard db.find_table("telemetry") is Some(table) else { return 0 }
+  let ts_arr = @arrow.PrimitiveArray::signed(batch.columns[0])
+  let ch_arr = @arrow.PrimitiveArray::signed(batch.columns[1])
+  let sub_arr = @arrow.StringArray::new(batch.columns[2])
+  let met_arr = @arrow.PrimitiveArray::float64(batch.columns[3])
+  let aux_arr = @arrow.PrimitiveArray::float64(batch.columns[4])
+  let flt_arr = @arrow.PrimitiveArray::boolean(batch.columns[5])
+  let n = batch.num_rows.to_int()
+  for i = 0; i < n; i = i + 1 {
+    let idx = i.to_int64()
+    let ts_v : @engine.Scalar = match ts_arr.get(idx) {
+      Some(v) => Int(v)
+      None => Null
+    }
+    let ch_v : @engine.Scalar = match ch_arr.get(idx) {
+      Some(v) => Int(v)
+      None => Null
+    }
+    let sub_v : @engine.Scalar = match sub_arr.get(idx) {
+      Some(v) => String(v)
+      None => Null
+    }
+    let met_v : @engine.Scalar = match met_arr.get(idx) {
+      Some(v) => Double(v)
+      None => Null
+    }
+    let aux_v : @engine.Scalar = match aux_arr.get(idx) {
+      Some(v) => Double(v)
+      None => Null
+    }
+    let flt_v : @engine.Scalar = match flt_arr.get(idx) {
+      Some(v) => Bool(v)
+      None => Null
+    }
+    let row : Array[@engine.Scalar] = [
+      ts_v,
+      Int(stream_id),
+      ch_v,
+      sub_v,
+      met_v,
+      aux_v,
+      flt_v,
+    ]
+    table.pending.push(row)
+    table.pending_rowids.push(table.next_rowid)
+    table.next_rowid = table.next_rowid + 1L
+    table.typed_dirty = true
+  }
+  table.flush()
+  n
+}
+
+///|
+fn batch_fixture(size : Int32) -> @arrow.RecordBatch raise @arrow.ArrowError {
+  let samples : Array[TelemetrySample] = Array::makei(size, i => {
+    ts_ms: i.to_int64(),
+    channel_id: (i % 3).to_int64(),
+    subsystem: if i % 2 == 0 {
+      "NULL"
+    } else {
+      "航法"
+    },
+    metric: if i % 3 == 0 {
+      None
+    } else {
+      Some(i.to_double() / 4.0)
+    },
+    aux: i.to_double() * 0.5,
+    is_fault: i % 3 == 0,
+  })
+  encode_telemetry_stream(samples).1
+}
+
+///|
+test "typed append agrees with scalar ingestion including slices, empty batches, and row IDs" {
+  let actual = init_analytics_db(vector_size=64)
+  let reference = init_analytics_db(vector_size=64)
+  for size in [0, 1, 64, 257] {
+    let batch = batch_fixture(size + 1).slice(1L, size.to_int64())
+    assert_eq(ingest_arrow_batch(actual, 7L, batch), size)
+    assert_eq(ingest_arrow_batch_reference(reference, 7L, batch), size)
+  }
+  let sql = "SELECT rowid, * FROM telemetry ORDER BY rowid"
+  let read = fn(db : @engine.Database) raise {
+    match db.execute(sql) {
+      Ok(output) => output
+      Err(error) => raise Failure(error.message())
+    }
+  }
+  let left = read(actual)
+  let right = read(reference)
+  assert_eq(left.names, right.names)
+  assert_eq(
+    left.types.map(ty => ty.sql_name()),
+    right.types.map(ty => ty.sql_name()),
+  )
+  assert_eq(left.chunks.length(), right.chunks.length())
+  for i in 0..<left.chunks.length() {
+    let lc = left.chunks[i]
+    let rc = right.chunks[i]
+    assert_eq(lc.row_count, rc.row_count)
+    for row in 0..<lc.row_count {
+      for col in 0..<lc.columns.length() {
+        let lv = lc.value_at(row, col)
+        let rv = rc.value_at(row, col)
+        assert_eq(lv.is_null(), rv.is_null())
+        assert_eq(lv.to_duckdb_string(), rv.to_duckdb_string())
+      }
+    }
+  }
+}
+
+///|
+test "invalid Arrow schema and changed target table leave rows and row IDs intact" {
+  let db = init_analytics_db()
+  let valid = batch_fixture(2)
+  assert_eq(ingest_arrow_batch(db, 2L, valid), 2)
+
+  let wrong_fields = valid.schema.fields.map(field => {
+    if field.name == "metric" {
+      try! @arrow.Field::new("renamed", field.data_type)
+    } else {
+      field
+    }
+  })
+  let wrong = @arrow.RecordBatch::new(
+    @arrow.Schema::new(wrong_fields),
+    valid.columns,
+  )
+  try ingest_arrow_batch(db, 3L, wrong) catch {
+    @arrow.ArrowError::Invalid(_) => ()
+    error => raise error
+  } noraise {
+    _ => fail("invalid Arrow field was not rejected")
+  }
+  assert_eq(ingest_arrow_batch(db, 4L, valid), 2)
+  let report = run_sql_script(
+    db, "SELECT rowid, stream_id FROM telemetry ORDER BY rowid",
+  )
+  assert_true(report.ok)
+  assert_eq(report.rows, [["0", "2"], ["1", "2"], ["2", "4"], ["3", "4"]])
+
+  ignore(db.execute("DROP TABLE telemetry"))
+  ignore(db.execute("CREATE TABLE telemetry (ts_ms BIGINT)"))
+  try ingest_arrow_batch(db, 5L, valid) catch {
+    @arrow.ArrowError::Invalid(_) => ()
+    error => raise error
+  } noraise {
+    _ => fail("incompatible SQL schema was not rejected")
+  }
+  assert_eq(run_sql_script(db, "SELECT COUNT(*) FROM telemetry").rows, [["0"]])
+}
+
+///|
+test "Arrow ingestion, scalar vs columnar, 4 and 1024 rows" (bench : @bench.T) {
+  for rows in [4, 1024] {
+    let batch = batch_fixture(rows)
+    bench.bench(
+      fn() {
+        let db = init_analytics_db()
+        for stream in 0L..<12L {
+          ignore(try! ingest_arrow_batch_reference(db, stream, batch))
+        }
+      },
+      name="scalar rows_per_batch=\{rows} batches=12",
+    )
+    bench.bench(
+      fn() {
+        let db = init_analytics_db()
+        for stream in 0L..<12L {
+          ignore(try! ingest_arrow_batch(db, stream, batch))
+        }
+      },
+      name="columnar rows_per_batch=\{rows} batches=12",
+    )
+  }
+}

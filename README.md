@@ -69,3 +69,19 @@ do not affect the check.
 The SQL window fixture covers ROWS frames and EXCLUDE CURRENT ROW. The pinned
 engine refuses EXCLUDE GROUP and EXCLUDE TIES, and those cases do not
 contribute to the semantic results.
+
+### Typed Arrow ingestion
+
+The DuckDB submodule pins the typed append API from
+[duckdb.mbt #321](https://github.com/f4ah6o/duckdb.mbt/pull/321).
+The recorder validates each Arrow batch before append, converts the Arrow
+buffers into engine columns, and retains SQL NULL validity and the QMux
+stream ID. The engine copies the visible column window into table-owned
+buffers. Its typed append API accepts BIGINT, VARCHAR, DOUBLE, and BOOLEAN.
+
+Run `moon bench --release --target js src/sql_ingest_wbtest.mbt` for a
+comparison against the old scalar path. A local JS run appending 12 batches
+per operation measured 0.48 ms scalar vs 2.96 ms columnar at 4 rows per batch
+and 293.18 ms scalar vs 79.44 ms columnar at 1024 rows per batch
+(about 100k vs 16k and 42k vs 155k rows/s, respectively). Both timings
+include database setup. Allocation and memory were not measured.
