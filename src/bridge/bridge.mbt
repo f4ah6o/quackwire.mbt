@@ -308,3 +308,23 @@ pub fn qw_wire_ping(elapsed_ms : Double) -> Int {
   try! rec().send_wire_ping(elapsed_ms.to_int64())
   store_json(rec().state_json())
 }
+
+///|
+#export_name("qw_input_word")
+pub fn qw_input_word(offset : Int, word : Int) -> Unit {
+  let buffer = input_buf.val
+  buffer[offset] = word.to_byte()
+  buffer[offset + 1] = (word >> 8).to_byte()
+  buffer[offset + 2] = (word >> 16).to_byte()
+  buffer[offset + 3] = (word >> 24).to_byte()
+}
+
+///|
+#export_name("qw_output_word")
+pub fn qw_output_word(offset : Int) -> Int {
+  let buffer = output_buf.val
+  buffer[offset].to_int() |
+  (buffer[offset + 1].to_int() << 8) |
+  (buffer[offset + 2].to_int() << 16) |
+  (buffer[offset + 3].to_int() << 24)
+}

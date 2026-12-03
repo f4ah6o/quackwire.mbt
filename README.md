@@ -115,3 +115,30 @@ periodic SQL refresh and state serialization. The CDP heap metric covers
 the renderer isolate and is distinct from logical payload sizes and
 process RSS. The profile measures capture traffic. Arbitrary user SQL can
 allocate its own tables and query state outside these capture limits.
+
+### Browser bridge transfer
+
+JS uses typed-array transfers for input, JSON, Arrow, and RGBA. It copies
+Arrow output and wire records before handing them to callers that retain
+them. Wasm-GC transfers input and output in four-byte words with a
+bytewise tail, keeps the existing per-pixel RGBA call, and reuses
+ImageData with a native-endian word view where available. The bytewise
+path remains available for parity and benchmarking.
+
+Run `npm run build && npm run profile:bridge`. The reports in
+`test-results/bridge/` record byte counts, boundary calls, median and p95
+latency for 16 frames at widths 480 (DPR 1) and 960 (DPR 2). They
+separate UTF-8 encoding, input, JSON transfer and decode, Arrow creation
+and transfer, rasterization, image allocation, pixel transfer, and
+Canvas upload. For the 960-wide DPR 2 case, one local headless Chromium
+158 run produced these baseline and optimized values.
+
+| Target | Arrow calls per 19,530-byte file | Mean pixel boundary calls per canvas | Median pixel transfer | Median two-canvas frame |
+| --- | ---: | ---: | ---: | ---: |
+| JS | 19,530 → 1 | 798,720 → 1 | 18.7 → 0.6 ms | 270.1 → 207.7 ms |
+| Wasm-GC | 19,530 → 4,884 | 798,720 → 798,720 | 12.8 → 8.9 ms | 124.7 → 92.8 ms |
+
+The timings describe this workload and run. At DPR 1, Wasm-GC's median
+two-canvas time was 11.8 → 13.3 ms. The parity test compares raw RGBA
+before upload, the Arrow file byte for byte, SQL JSON with non-ASCII
+text, and zoom and hover results at both layouts.

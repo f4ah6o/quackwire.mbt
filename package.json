@@ -10,7 +10,8 @@
     "serve": "node scripts/serve.mjs",
     "test": "npx playwright test",
     "test:semantics": "node scripts/check-semantics.mjs",
-    "profile:retention": "QW_PROFILE_RETENTION=1 playwright test tests/retention-profile.spec.mjs --workers=1"
+    "profile:retention": "QW_PROFILE_RETENTION=1 playwright test tests/retention-profile.spec.mjs --workers=1",
+    "profile:bridge": "QW_PROFILE_BRIDGE=1 playwright test tests/bridge-transfer.spec.mjs --workers=1"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",
