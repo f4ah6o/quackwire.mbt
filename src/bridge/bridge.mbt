@@ -50,8 +50,14 @@ pub fn qw_init(
   bot_h : Double,
   dpr : Double,
   warmup_ticks : Int,
+  role : Int,
 ) -> Int {
-  let r = try! @quackwire.FlightRecorder::new()
+  let link_role : @quackwire.LinkRole = match role {
+    1 => Sender
+    2 => Receiver
+    _ => Loopback
+  }
+  let r = try! @quackwire.FlightRecorder::new(role=link_role)
   if font_buf.val.length() > 0 {
     try! r.charts.configure(width, top_h, bot_h, dpr, font_buf.val)
   }
@@ -260,4 +266,65 @@ pub fn qw_pixel_rgba(index : Int) -> Int {
 #export_name("qw_bench")
 pub fn qw_bench(batches : Int) -> Int {
   try! @quackwire.run_headless_workload(batches, font_buf.val)
+}
+
+///|
+let wire_records : Ref[Array[Bytes]] = Ref([])
+
+///|
+#export_name("qw_wire_drain")
+pub fn qw_wire_drain(elapsed_ms : Double) -> Int {
+  wire_records.val = rec().link.take_records(elapsed_ms.to_int64())
+  wire_records.val.length()
+}
+
+///|
+#export_name("qw_wire_read")
+pub fn qw_wire_read(index : Int) -> Int {
+  output_buf.val = wire_records.val[index]
+  output_buf.val.length()
+}
+
+///|
+#export_name("qw_wire_receive")
+pub fn qw_wire_receive(elapsed_ms : Double) -> Int {
+  try {
+    rec().receive_wire(Bytes::from_array(input_buf.val), elapsed_ms.to_int64())
+  } catch {
+    error => return store_json(Json::string(error.to_string()))
+  }
+  0
+}
+
+///|
+#export_name("qw_wire_ready")
+pub fn qw_wire_ready() -> Bool {
+  rec().link.is_ready()
+}
+
+///|
+#export_name("qw_wire_ping")
+pub fn qw_wire_ping(elapsed_ms : Double) -> Int {
+  try! rec().send_wire_ping(elapsed_ms.to_int64())
+  store_json(rec().state_json())
+}
+
+///|
+#export_name("qw_input_word")
+pub fn qw_input_word(offset : Int, word : Int) -> Unit {
+  let buffer = input_buf.val
+  buffer[offset] = word.to_byte()
+  buffer[offset + 1] = (word >> 8).to_byte()
+  buffer[offset + 2] = (word >> 16).to_byte()
+  buffer[offset + 3] = (word >> 24).to_byte()
+}
+
+///|
+#export_name("qw_output_word")
+pub fn qw_output_word(offset : Int) -> Int {
+  let buffer = output_buf.val
+  buffer[offset].to_int() |
+  (buffer[offset + 1].to_int() << 8) |
+  (buffer[offset + 2].to_int() << 16) |
+  (buffer[offset + 3].to_int() << 24)
 }

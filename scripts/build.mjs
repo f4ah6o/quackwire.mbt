@@ -28,6 +28,7 @@ const assets = [
   ['web/index.html', 'dist/index.html'],
   ['web/index.css', 'dist/index.css'],
   ['web/runtime.js', 'dist/runtime.js'],
+  ['web/tab-transport.js', 'dist/tab-transport.js'],
   ['web/app.js', 'dist/app.js'],
   ['_build/js/release/build/f4ah6o/quackwire/bridge/bridge.js', 'dist/bridge.js'],
   ['_build/wasm-gc/release/build/f4ah6o/quackwire/bridge/bridge.wasm', 'dist/bridge.wasm'],

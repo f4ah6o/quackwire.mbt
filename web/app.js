@@ -1,7 +1,29 @@
 import { createQuackWireRuntime } from './runtime.js';
+import { openTabTransport } from './tab-transport.js';
 
 const I18N = {
   ja: {
+    retention: (batches, rows, evicted) => `保持 ${batches} バッチ・${rows} 行 · 退役 ${evicted} 行`,
+    backpressure: {
+      stream_limit: 'セッションのストリーム上限 · 新規キャプチャに切り替えてください',
+      send_queue_limit: '送信キューが満杯 · 受信枠を広げてから再開してください',
+      stream_credit: 'ストリーム枠の応答待ち',
+      stream_too_large: 'ストリームが受信サイズ上限を超えています',
+    },
+    tabRole: '接続モード',
+    tabLocal: '単一タブ',
+    tabClient: '二タブ · 送信側',
+    tabServer: '二タブ · 受信側',
+    tabSession: 'セッション ID',
+    tabConnect: '接続',
+    tabDisconnect: '切断',
+    tabStatuses: {
+      local: '単一タブ · 模擬 RTT', waiting: '相手タブを待機中',
+      negotiating: 'QMux 接続を確立中', ready: '接続済み · 実測 RTT',
+      closed: '切断済み', peerClosed: '相手タブが切断しました',
+      timeout: '30 秒間応答なし · 再接続してください',
+      error: '通信エラー',
+    },
     brandSpec: 'QMux 多重化通信 · Arrow 列データ · Pure-MoonBit SQL · uPlot 描画',
     playIdle: 'ライブ配信',
     playLive: '一時停止',
@@ -61,6 +83,27 @@ const I18N = {
       `-- 論理プラン (${rows} 行)\n${lp || '(なし)'}\n\n-- 物理プラン (ベクトル化実行)\n${pp || '(なし)'}`,
   },
   en: {
+    retention: (batches, rows, evicted) => `Retained: ${batches} batches, ${rows} rows · evicted: ${evicted} rows`,
+    backpressure: {
+      stream_limit: 'Session stream limit reached · start a new capture',
+      send_queue_limit: 'Send queue full · resume after granting credit',
+      stream_credit: 'Waiting for stream credit',
+      stream_too_large: 'Stream exceeds the receive size limit',
+    },
+    tabRole: 'Connection mode',
+    tabLocal: 'Single tab',
+    tabClient: 'Two tabs · sender',
+    tabServer: 'Two tabs · receiver',
+    tabSession: 'Session ID',
+    tabConnect: 'Connect',
+    tabDisconnect: 'Disconnect',
+    tabStatuses: {
+      local: 'Single tab · simulated RTT', waiting: 'Waiting for peer tab',
+      negotiating: 'Negotiating QMux', ready: 'Connected · measured RTT',
+      closed: 'Disconnected', peerClosed: 'Peer tab disconnected',
+      timeout: 'No response for 30 seconds · reconnect to continue',
+      error: 'Transport error',
+    },
     brandSpec: 'QMux draft-02 · Arrow IPC V5 · duckdb.mbt/engine · uPlot.mbt',
     playIdle: 'Live Stream',
     playLive: 'Pause Stream',
@@ -258,6 +301,19 @@ const els = {
   sqlPlanBox: document.querySelector('#sql-plan-box'),
 };
 
+const tabForm = document.querySelector('#tab-session-form');
+const roleSelect = document.querySelector('#tab-role');
+const sessionInput = document.querySelector('#tab-session-id');
+const statusOutput = document.querySelector('#tab-status');
+const captureStatus = document.querySelector('#capture-status');
+const connectButton = document.querySelector('#tab-connect');
+const disconnectButton = document.querySelector('#tab-disconnect');
+let tabTransport = null;
+let tabRole = 'loopback';
+let tabStatus = 'local';
+let tabError = '';
+let loadGeneration = 0;
+
 let runtime = null;
 let currentTarget = 'js';
 let currentLang = localStorage.getItem('qw_lang') || 'ja';
@@ -305,9 +361,8 @@ function applyLanguage(lang) {
       : dict.fasterJs((wasmRes.elapsedMs / jsRes.elapsedMs).toFixed(2));
   }
 
-  if (lastState) {
-    renderState(lastState);
-  }
+  if (lastState) renderState(lastState);
+  updateTabControls();
 }
 
 function getPlotDimensions() {
@@ -324,6 +379,14 @@ function renderState(state) {
   if (!state) return;
   lastState = state;
   const dict = t();
+  const capture = state.capture;
+  captureStatus.textContent = dict.backpressure[state.send_status]
+    || (tabRole !== 'client' ? dict.retention(capture.retained_batches, capture.retained_rows, capture.evicted_rows) : '');
+  if (capture.min_ts_ms !== null) {
+    captureStatus.title = `${capture.min_ts_ms}–${capture.max_ts_ms} ms · ${formatKiB(capture.retained_ipc_bytes)}`;
+  } else {
+    captureStatus.removeAttribute('title');
+  }
   const sec = (state.now_ms / 1000).toFixed(1);
   els.kpiTime.textContent = `${sec} s`;
   els.kpiTicks.textContent = dict.ticksFmt(state.tick_count, currentTarget.toUpperCase());
@@ -344,7 +407,11 @@ function renderState(state) {
     : dict.nominal;
   els.kpiCreditSub.textContent = `${formatKiB(state.rx_consumed_bytes)} / ${formatKiB(state.server_max_data)}`;
 
-  els.kpiRtt.textContent = `${state.last_rtt_ms.toFixed(2)} ms`;
+  if (tabRole === 'client') {
+    els.kpiCreditSub.textContent = formatKiB(state.queued_client_bytes);
+  }
+  els.kpiRtt.textContent = tabRole === 'loopback' || state.last_pong_id > 0
+    ? `${state.last_rtt_ms.toFixed(2)} ms` : '—';
   els.kpiPongSub.textContent = dict.pongFmt(state.last_pong_id, state.blocked_events);
 
   els.chkAutoGrant.checked = Boolean(state.auto_grant);
@@ -421,22 +488,132 @@ function paintAll(state) {
   runtime.paintCharts(els.topCanvas, els.bottomCanvas, width, topH, botH, dpr);
 }
 
-async function switchTarget(target) {
-  const wasPlaying = playing;
-  stopPlayback();
-  currentTarget = target;
-  els.runtimeJs.classList.toggle('active', target === 'js');
-  els.runtimeWasm.classList.toggle('active', target === 'wasm-gc');
+function updateTabControls() {
+  statusOutput.dataset.state = tabStatus;
+  statusOutput.textContent = [t().tabStatuses[tabStatus], tabError].filter(Boolean).join(' · ');
+  const loopback = tabRole === 'loopback';
+  const ready = tabStatus === 'ready';
+  for (const node of [els.btnPlay, els.btnStep, els.btnStep10, els.btnDropout,
+    els.btnResetAt, els.btnPing]) {
+    node.disabled = !(loopback || (ready && tabRole === 'client'));
+  }
+  for (const node of [els.chkAutoGrant, els.btnGrantCredit]) {
+    node.disabled = !(loopback || (ready && tabRole === 'server'));
+  }
+  for (const node of [els.btnExportArrow, els.btnRunSql, els.sqlInput,
+    ...document.querySelectorAll('.preset-btn')]) {
+    node.disabled = tabRole === 'client';
+  }
+  els.btnStallDemo.disabled = !loopback;
+  els.btnReset.disabled = !loopback;
+  connectButton.disabled = !runtime;
+  disconnectButton.disabled = !tabTransport;
+}
 
+function setTabStatus(status, detail = '') {
+  tabStatus = status;
+  tabError = detail;
+  if (status !== 'ready' && status !== 'local') stopPlayback();
+  updateTabControls();
+}
+
+function runTransportAction(action) {
+  if (!runtime) return;
+  if (tabRole === 'loopback') {
+    const state = action();
+    if (state.send_status) stopPlayback();
+    paintAll(state);
+    return;
+  }
+  if (tabStatus !== 'ready') return;
+  try {
+    const state = action();
+    if (state.send_status) stopPlayback();
+    tabTransport.send(runtime.wireRecords(performance.now()));
+    paintAll(runtime.snapshot());
+  } catch (error) {
+    tabTransport?.close('error', error.message);
+  }
+}
+
+function initializeMode(role, session) {
+  tabTransport?.close();
+  tabTransport = null;
+  tabRole = role;
   const { width, topH, botH, dpr } = getPlotDimensions();
-  runtime = await createQuackWireRuntime(target);
-  let state = runtime.init(width, topH, botH, dpr, 24);
-  if (els.sqlInput.value.trim()) {
+  let state = runtime.init(width, topH, botH, dpr, role === 'loopback' ? 24 : 0,
+    role === 'client' ? 1 : role === 'server' ? 2 : 0);
+  if (role !== 'client' && els.sqlInput.value.trim()) {
     state = runtime.runSql(els.sqlInput.value);
   }
   paintAll(state);
-  if (wasPlaying) startPlayback();
+  if (role === 'loopback') {
+    setTabStatus('local');
+    return;
+  }
+  setTabStatus('waiting');
+  try {
+    tabTransport = openTabTransport({
+      role, session,
+      onStart() {
+        setTabStatus('negotiating');
+        tabTransport.send(runtime.wireRecords(performance.now()));
+      },
+      onRecords(records) {
+        const elapsed = performance.now();
+        runtime.receiveWire(records, elapsed);
+        tabTransport.send(runtime.wireRecords(elapsed));
+        if (!tabTransport) return;
+        if (runtime.wireReady()) setTabStatus('ready');
+        paintAll(runtime.snapshot());
+      },
+      onStatus(status, detail) {
+        tabTransport = null;
+        setTabStatus(status, detail);
+      },
+    });
+    updateTabControls();
+  } catch (error) {
+    setTabStatus('error', error.message);
+  }
 }
+
+async function switchTarget(target) {
+  const generation = ++loadGeneration;
+  const oldRole = tabRole;
+  const wasPlaying = playing;
+  stopPlayback();
+  tabTransport?.close();
+  runtime = null;
+  updateTabControls();
+  currentTarget = target;
+  els.runtimeJs.classList.toggle('active', target === 'js');
+  els.runtimeWasm.classList.toggle('active', target === 'wasm-gc');
+  try {
+    const next = await createQuackWireRuntime(target);
+    if (generation !== loadGeneration) return;
+    runtime = next;
+    if (oldRole === 'loopback') {
+      initializeMode('loopback', '');
+      if (wasPlaying) startPlayback();
+    } else {
+      const { width, topH, botH, dpr } = getPlotDimensions();
+      paintAll(runtime.init(width, topH, botH, dpr, 0, oldRole === 'client' ? 1 : 2));
+      setTabStatus('closed');
+    }
+  } catch (error) {
+    if (generation === loadGeneration) setTabStatus('error', error.message);
+  }
+}
+
+tabForm.addEventListener('submit', event => {
+  event.preventDefault();
+  if (!runtime) return;
+  stopPlayback();
+  initializeMode(roleSelect.value, sessionInput.value);
+});
+disconnectButton.addEventListener('click', () => tabTransport?.close());
+window.addEventListener('pagehide', () => tabTransport?.close());
 
 function startPlayback() {
   if (playing) return;
@@ -445,7 +622,7 @@ function startPlayback() {
   els.playLabel.textContent = t().playLive;
   timerId = window.setInterval(() => {
     if (!runtime) return;
-    paintAll(runtime.tick(1));
+    runTransportAction(() => runtime.tick(1));
   }, 160);
 }
 
@@ -471,12 +648,12 @@ els.btnPlay.addEventListener('click', () => {
 
 els.btnStep.addEventListener('click', () => {
   if (!runtime) return;
-  paintAll(runtime.tick(1));
+  runTransportAction(() => runtime.tick(1));
 });
 
 els.btnStep10.addEventListener('click', () => {
   if (!runtime) return;
-  paintAll(runtime.tick(10));
+  runTransportAction(() => runtime.tick(10));
 });
 
 els.btnReset.addEventListener('click', () => {
@@ -498,7 +675,7 @@ els.runtimeWasm.addEventListener('click', () => {
 // QMux Flow & Fault Controls
 els.chkAutoGrant.addEventListener('change', () => {
   if (!runtime) return;
-  paintAll(runtime.setAutoGrant(els.chkAutoGrant.checked));
+  runTransportAction(() => runtime.setAutoGrant(els.chkAutoGrant.checked));
 });
 
 els.rngMtu.addEventListener('input', () => {
@@ -516,23 +693,25 @@ els.btnStallDemo.addEventListener('click', () => {
 
 els.btnGrantCredit.addEventListener('click', () => {
   if (!runtime) return;
-  paintAll(runtime.grantCredit(65536));
+  runTransportAction(() => runtime.grantCredit(65536));
 });
 
 els.btnResetAt.addEventListener('click', () => {
   if (!runtime) return;
-  paintAll(runtime.triggerResetAt());
+  runTransportAction(() => runtime.triggerResetAt());
 });
 
 els.btnDropout.addEventListener('click', () => {
   if (!runtime) return;
-  runtime.injectDropout(3);
-  paintAll(runtime.tick(3));
+  runTransportAction(() => {
+    runtime.injectDropout(3);
+    return runtime.tick(3);
+  });
 });
 
 els.btnPing.addEventListener('click', () => {
   if (!runtime) return;
-  paintAll(runtime.sendPing());
+  runTransportAction(() => tabRole === 'loopback' ? runtime.sendPing() : runtime.wirePing(performance.now()));
 });
 
 // SQL Presets & Execution
@@ -588,11 +767,6 @@ els.btnBench.addEventListener('click', async () => {
     const jsRes = jsRt.bench(160);
     const wasmRes = wasmRt.bench(160);
     lastBenchResult = { jsRes, wasmRes };
-
-    const { width, topH, botH, dpr } = getPlotDimensions();
-    let restored = runtime.init(width, topH, botH, dpr, Math.max(24, Number(lastState?.tick_count || 24)));
-    restored = runtime.runSql(els.sqlInput.value);
-    paintAll(restored);
 
     const maxMs = Math.max(jsRes.elapsedMs, wasmRes.elapsedMs, 0.1);
     const jsRowsSec = Math.round((jsRes.rows / jsRes.elapsedMs) * 1000);

@@ -8,5 +8,6 @@ supported_targets = "+js+wasm-gc"
 pkgtype(kind: "foreign_library")
 
 options(
+  targets: { "bulk_js.mbt": [ "js" ] },
   link: { "js": { "format": "esm" } },
 )
