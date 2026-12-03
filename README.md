@@ -1,5 +1,7 @@
 # QuackWire Flight Recorder (`quackwire.mbt`)
 
+**Live Demo:** https://f4ah6o.github.io/quackwire.mbt/
+
 Browser-native flight telemetry bench and protocol laboratory built **100% in MoonBit**, combining four MoonBit libraries into a single end-to-end columnar wire & visualization pipeline compiled to **both JavaScript (ESM) and WebAssembly GC (`wasm-gc`)**:
 
 1. **[`f4ah6o/arrow`](https://github.com/f4ah6o/arrow.mbt)** — Builds typed columnar `RecordBatch` frames with validity bitmaps (`NULL` sensor dropouts), encodes uncompressed **Apache Arrow IPC V5 Streams** (`write_stream`), decodes incoming wire streams (`StreamReader`), and exports downloadable `.arrow` capture files (`write_file`).

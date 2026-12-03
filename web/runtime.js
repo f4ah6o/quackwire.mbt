@@ -31,7 +31,12 @@ async function instantiateTarget(target) {
     if (!res.ok) {
       throw new Error(`Failed to fetch bridge.wasm (${res.status})`);
     }
-    const { instance } = await WebAssembly.instantiateStreaming(res, imports);
+    let instance;
+    try {
+      ({ instance } = await WebAssembly.instantiateStreaming(res.clone(), imports));
+    } catch {
+      ({ instance } = await WebAssembly.instantiate(await res.arrayBuffer(), imports));
+    }
     raw = instance.exports;
   } else {
     throw new Error(`Unsupported target: ${target}`);
