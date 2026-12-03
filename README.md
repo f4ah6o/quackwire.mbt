@@ -6,6 +6,8 @@
 
 The SQL console is built from a pinned [quack.mbt](https://github.com/f4ah6o/quack.mbt) revision by this repository’s Pages workflow. It uses Quack v3 messages and the same MoonBit SQL engine pin as the recorder. Use two tabs on the same origin to run a server and a client with independently selected JS or Wasm-GC targets.
 
+[![Two tabs exchanging Quack SQL messages with Wasm-GC and JS](https://raw.githubusercontent.com/f4ah6o/quack.mbt/8b2901842facbec4139ad6200ecaefddae30dd5f/docs/quack-two-tabs.gif)](https://f4ah6o.github.io/quackwire.mbt/quack/)
+
 Browser-native flight telemetry bench and protocol laboratory built **100% in MoonBit**, combining four MoonBit libraries into a single end-to-end columnar wire & visualization pipeline compiled to **both JavaScript (ESM) and WebAssembly GC (`wasm-gc`)**:
 
 1. **[`f4ah6o/arrow`](https://github.com/f4ah6o/arrow.mbt)** — Builds typed columnar `RecordBatch` frames with validity bitmaps (`NULL` sensor dropouts), encodes uncompressed **Apache Arrow IPC V5 Streams** (`write_stream`), decodes incoming wire streams (`StreamReader`), and exports downloadable `.arrow` capture files (`write_file`).
