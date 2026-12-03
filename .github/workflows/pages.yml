@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
@@ -26,6 +27,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Check out the Quack SQL console
+        uses: actions/checkout@v4
+        with:
+          repository: f4ah6o/quack.mbt
+          ref: cdb978b939fca2ffacb2ab563b38db2531d839fa
+          path: .quack-sql
+          persist-credentials: false
 
       - name: Install pinned MoonBit 1.0.0-rc1+3c0520448
         shell: bash
@@ -51,12 +60,22 @@ jobs:
           npm ci
           npm run build
 
+      - name: Build the backend-free Quack SQL console
+        working-directory: .quack-sql
+        run: |
+          ln -s ../vendor/duckdb.mbt vendor
+          bash scripts/setup-workspace.sh
+          node scripts/build-browser.mjs ../dist/quack
+
       - uses: actions/configure-pages@v5
+        if: github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: dist
 
   deploy:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

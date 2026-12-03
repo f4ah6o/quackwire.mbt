@@ -1,6 +1,10 @@
 # QuackWire Flight Recorder (`quackwire.mbt`)
 
-**Live Demo:** https://f4ah6o.github.io/quackwire.mbt/
+**Flight Recorder:** https://f4ah6o.github.io/quackwire.mbt/
+
+**Quack SQL console:** https://f4ah6o.github.io/quackwire.mbt/quack/
+
+The SQL console is built from a pinned [quack.mbt](https://github.com/f4ah6o/quack.mbt) revision by this repository’s Pages workflow. It uses Quack v3 messages and the same MoonBit SQL engine pin as the recorder. Use two tabs on the same origin to run a server and a client with independently selected JS or Wasm-GC targets.
 
 Browser-native flight telemetry bench and protocol laboratory built **100% in MoonBit**, combining four MoonBit libraries into a single end-to-end columnar wire & visualization pipeline compiled to **both JavaScript (ESM) and WebAssembly GC (`wasm-gc`)**:
 
