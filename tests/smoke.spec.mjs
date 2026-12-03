@@ -16,14 +16,29 @@ async function countNonWhiteCanvasPixels(page, selector) {
   }, selector);
 }
 
-test('boots JS and Wasm-GC targets, renders uPlot canvases, exercises QMux flow control, SQL presets, and .arrow export', async ({ page }) => {
+test('boots JA/EN UI, keeps wire-hex height fixed across live frames, exercises JS/Wasm-GC, QMux, SQL, and .arrow export', async ({ page }) => {
   const pageErrors = [];
   page.on('pageerror', err => pageErrors.push(err.message));
 
   await page.goto('/');
   await expect(page.locator('h1')).toHaveText('QuackWire Flight Recorder');
-  await expect(page.locator('#kpi-batches')).toContainText('24 batches');
-  await expect(page.locator('#kpi-rows')).toContainText('96 rows');
+  // Default Japanese UI
+  await expect(page.locator('#play-label')).toHaveText('ライブ配信');
+  await expect(page.locator('#kpi-batches')).toContainText('24 バッチ');
+
+  // Verify wire-hex height stays strictly constant across multiple steps (both STREAM_FIN and short DATAGRAM records)
+  const hexBoxBefore = await page.locator('#wire-hex').boundingBox();
+  for (let i = 0; i < 6; i++) {
+    await page.click('#btn-step');
+    const hexBoxNow = await page.locator('#wire-hex').boundingBox();
+    expect(hexBoxNow.height).toBe(hexBoxBefore.height);
+  }
+
+  // Switch to English UI and verify labels update cleanly
+  await page.click('#lang-en');
+  await expect(page.locator('#play-label')).toHaveText('Live Stream');
+  await expect(page.locator('#kpi-batches')).toContainText('30 batches');
+  await expect(page.locator('#kpi-rows')).toContainText('120 rows');
 
   // Verify both uPlot.mbt canvases rendered crisp non-blank pixels on JS target
   expect(await countNonWhiteCanvasPixels(page, '#top-canvas')).toBeGreaterThan(1500);
@@ -39,21 +54,19 @@ test('boots JS and Wasm-GC targets, renders uPlot canvases, exercises QMux flow 
   // Simulate QMux credit exhaustion (DATA_BLOCKED) then recover via MAX_DATA grant
   await page.click('#btn-stall-demo');
   await expect(page.locator('#kpi-flow')).toContainText('BLOCKED');
-  if (process.env.CAPTURE_SCREENSHOTS_DIR) {
-    await page.screenshot({
-      path: `${process.env.CAPTURE_SCREENSHOTS_DIR}/quackwire_blocked_state.png`,
-      fullPage: true,
-    });
-  }
   await page.click('#btn-grant-credit');
   await expect(page.locator('#kpi-flow')).toHaveText('NOMINAL');
   await expect(page.locator('#kpi-batches')).toContainText('44 batches');
 
+  // Switch back to Japanese UI and verify translated state
+  await page.click('#lang-ja');
+  await expect(page.locator('#kpi-flow')).toContainText('NOMINAL (正常)');
+
   // Trigger RESET_STREAM_AT partial stream reset and QX_PING probe
   await page.click('#btn-reset-at');
-  await expect(page.locator('#kpi-resets')).toContainText('1 partial resets');
+  await expect(page.locator('#kpi-resets')).toContainText('部分リセット 1 回');
   await page.click('#btn-ping');
-  await expect(page.locator('#kpi-pong-sub')).toContainText('Pong #1');
+  await expect(page.locator('#kpi-pong-sub')).toContainText('応答 #1');
 
   // Inject NULL dropout so top uPlot chart shows NULL gap vs SQL span_gaps bridge
   await page.click('#btn-dropout');
@@ -69,14 +82,14 @@ test('boots JS and Wasm-GC targets, renders uPlot canvases, exercises QMux flow 
   // Hover coordinate readout via uPlot.mbt pos_to_val / val_to_pos
   const box = await page.locator('#top-canvas').boundingBox();
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
-  await expect(page.locator('#hover-readout')).toContainText('t=');
+  await expect(page.locator('#hover-readout')).toContainText('時刻 ');
 
   // Run JS vs Wasm-GC head-to-head microbenchmark
   await page.click('#btn-benchmark');
   await expect(page.locator('#bench-parity')).toContainText('640 rows OK');
   if (process.env.CAPTURE_SCREENSHOTS_DIR) {
     await page.screenshot({
-      path: `${process.env.CAPTURE_SCREENSHOTS_DIR}/quackwire_bench_and_sql.png`,
+      path: `${process.env.CAPTURE_SCREENSHOTS_DIR}/quackwire_ja_ui.png`,
       fullPage: true,
     });
   }

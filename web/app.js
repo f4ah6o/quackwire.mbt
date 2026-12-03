@@ -1,5 +1,126 @@
 import { createQuackWireRuntime } from './runtime.js';
 
+const I18N = {
+  ja: {
+    brandSpec: 'QMux 多重化通信 · Arrow 列データ · Pure-MoonBit SQL · uPlot 描画',
+    playIdle: 'ライブ配信',
+    playLive: '一時停止',
+    step1: '+1 コマ',
+    step10: '+10 連続',
+    reset: 'リセット',
+    benchBtn: 'JS vs Wasm-GC 速度比較',
+    exportBtn: '.arrow 出力',
+    kpiClock: 'フライト時刻',
+    kpiWire: 'QMux 通信パイプ',
+    kpiArrow: 'Arrow IPC バッチ',
+    kpiSqlRows: 'SQL 蓄積データ',
+    kpiFlow: '受信枠（フロー制御）',
+    kpiPing: 'QX_PING 往復遅延',
+    rackTitle: 'QMux 流量制御 ＆ 障害実験',
+    autoGrantTitle: '受信枠の自動拡張 (Auto MAX_DATA)',
+    autoGrantHint: 'オフにすると受信枠が尽きて通信詰まり (DATA_BLOCKED) が起きます',
+    mtuLabel: '1回に送る分割サイズ (MTU)',
+    btnStall: '受信枠を枯渇させて詰まらせる (DATA_BLOCKED)',
+    btnGrant: '受信枠を +64 KiB 広げて一気に流す',
+    btnResetAt: '途中リセット実験',
+    btnDropout: 'センサー瞬断 (NULL)',
+    btnPing: '往復遅延プローブ送信 (QX_PING)',
+    eventLogTitle: 'QMux プロトコル通信ログ',
+    wireHexTitle: '直近ワイヤレコード (16進ダンプ)',
+    plotPanelTitle: 'uPlot.mbt 上下同期オシロスコープ（MoonBit RGBA8 描画）',
+    zoomHint: '横にドラッグで拡大 · ダブルクリックで全体表示',
+    legRaw: '推進系温度 °C（直線・欠損で途切れる）',
+    legSmooth: 'SQL 6点移動平均（欠損を補間）',
+    legCredit: 'MAX_DATA 受信枠上限（階段線）',
+    legLoad: '受信済み＋待機データ量（階段線）',
+    hoverIdle: 'グラフにマウスを乗せると数値を表示',
+    resetZoom: '拡大解除',
+    benchTitle: '160バッチ通しベンチマーク（Arrow梱包 + QMux通信 + SQL集計 + uPlot描画）',
+    benchRunning: 'JS と Wasm-GC で各160バッチを計測中…',
+    benchDone: '160バッチ完走（Arrow IPC + QMux + SQL + uPlot 描画）',
+    benchParityLabel: '計算結果の一致確認',
+    sqlPanelTitle: 'Pure-MoonBit 列指向 SQL ワークベンチ (f4ah6o/duckdb/engine)',
+    preset1: '1. 装置ごとの集計',
+    preset2: '2. CREATE MACRO 異常度判定',
+    preset3: '3. LIMIT 5% 高温スパイク抽出',
+    preset4: '4. WITH RECURSIVE 通信連鎖追跡',
+    preset5: '5. Window LAG 前回値との差',
+    runSqlBtn: 'SQL 実行',
+    nominal: 'NOMINAL (正常)',
+    blockedFmt: kib => `BLOCKED (待機 ${kib})`,
+    ticksFmt: (ticks, target) => `${ticks} コマ · ${target}`,
+    batchesFmt: n => `${n} バッチ`,
+    rowsFmt: n => `${n} 行`,
+    resetsFmt: n => `部分リセット ${n} 回 (0x53)`,
+    pongFmt: (pong, stalls) => `応答 #${pong} · 詰まり ${stalls} 回`,
+    recentFmt: n => `直近 ${n} 件`,
+    fasterWasm: x => `Wasm-GC が ${x}倍 高速`,
+    fasterJs: x => `JS が ${x}倍 高速`,
+    hoverFmt: (t, raw, sql, cred) => `時刻 ${t}s · 温度 ${raw} · 移動平均 ${sql} · 受信枠 ${cred}`,
+    planHeader: (rows, lp, pp) =>
+      `-- 論理プラン (${rows} 行)\n${lp || '(なし)'}\n\n-- 物理プラン (ベクトル化実行)\n${pp || '(なし)'}`,
+  },
+  en: {
+    brandSpec: 'QMux draft-02 · Arrow IPC V5 · duckdb.mbt/engine · uPlot.mbt',
+    playIdle: 'Live Stream',
+    playLive: 'Pause Stream',
+    step1: 'Step +1',
+    step10: 'Burst +10',
+    reset: 'Reset',
+    benchBtn: 'JS vs Wasm-GC Bench',
+    exportBtn: 'Export .arrow',
+    kpiClock: 'Flight Clock',
+    kpiWire: 'QMux Wire Pipe',
+    kpiArrow: 'Arrow IPC V5',
+    kpiSqlRows: 'SQL Columnar Rows',
+    kpiFlow: 'Flow Credit Window',
+    kpiPing: 'QX_PING Probe',
+    rackTitle: 'QMux Flow & Fault Injection',
+    autoGrantTitle: 'Auto MAX_DATA Sliding Window',
+    autoGrantHint: 'Disable to starve receiver credit & trigger DATA_BLOCKED',
+    mtuLabel: 'QMux Record Slice MTU',
+    btnStall: 'Simulate Credit Exhaustion (DATA_BLOCKED)',
+    btnGrant: 'Grant +64 KiB MAX_DATA Credit',
+    btnResetAt: 'RESET_STREAM_AT',
+    btnDropout: 'Inject NULL Gap',
+    btnPing: 'Send QX_PING Latency Frame',
+    eventLogTitle: 'QMux Protocol Event Log',
+    wireHexTitle: 'Last Wire Record Hex',
+    plotPanelTitle: 'Dual Synchronized uPlot.mbt Canvas (RGBA8 Pixel Pipeline)',
+    zoomHint: 'Drag horizontally on plot to zoom · Double-click to reset',
+    legRaw: 'Propulsion °C (Linear, NULL splits)',
+    legSmooth: 'SQL 6-Tick Rolling Avg (span_gaps)',
+    legCredit: 'MAX_DATA Credit Ceiling (StepAfter)',
+    legLoad: 'Consumed + Queued Load (StepAfter)',
+    hoverIdle: 'Hover plot to inspect coordinates',
+    resetZoom: 'Reset Zoom',
+    benchTitle: '160-Batch Full Pipeline Microbenchmark (Arrow IPC + QMux + SQL + uPlot RGBA8)',
+    benchRunning: 'Benchmarking JS & Wasm-GC (160 batches each)…',
+    benchDone: 'Completed 160 Arrow-over-QMux batches + SQL + uPlot render',
+    benchParityLabel: 'Pipeline Parity',
+    sqlPanelTitle: 'Pure-MoonBit Vectorized SQL Workbench (f4ah6o/duckdb/engine)',
+    preset1: '1. Subsystem Summary',
+    preset2: '2. CREATE MACRO Z-Score',
+    preset3: '3. LIMIT 5% Thermal Spikes',
+    preset4: '4. WITH RECURSIVE Wire Trace',
+    preset5: '5. Window LAG & Fault Delta',
+    runSqlBtn: 'Execute SQL',
+    nominal: 'NOMINAL',
+    blockedFmt: kib => `BLOCKED (${kib})`,
+    ticksFmt: (ticks, target) => `${ticks} ticks · ${target}`,
+    batchesFmt: n => `${n} batches`,
+    rowsFmt: n => `${n} rows`,
+    resetsFmt: n => `${n} partial resets (0x53)`,
+    pongFmt: (pong, stalls) => `Pong #${pong} · ${stalls} stalls`,
+    recentFmt: n => `${n} recent`,
+    fasterWasm: x => `Wasm-GC ${x}x faster`,
+    fasterJs: x => `JS ${x}x faster`,
+    hoverFmt: (t, raw, sql, cred) => `t=${t}s · Raw ${raw} · SQL ${sql} · Credit ${cred}`,
+    planHeader: (rows, lp, pp) =>
+      `-- Logical Plan (${rows} rows)\n${lp || '(none)'}\n\n-- Physical Plan (Vectorized)\n${pp || '(none)'}`,
+  },
+};
+
 export const SQL_PRESETS = {
   summary: `SELECT
   subsystem,
@@ -68,6 +189,9 @@ LIMIT 14;`,
 };
 
 const els = {
+  brandSpec: document.querySelector('#brand-spec'),
+  langJa: document.querySelector('#lang-ja'),
+  langEn: document.querySelector('#lang-en'),
   btnPlay: document.querySelector('#btn-play'),
   playLed: document.querySelector('#play-led'),
   playLabel: document.querySelector('#play-label'),
@@ -136,12 +260,55 @@ const els = {
 
 let runtime = null;
 let currentTarget = 'js';
+let currentLang = localStorage.getItem('qw_lang') || 'ja';
+if (!I18N[currentLang]) currentLang = 'ja';
 let playing = false;
 let timerId = null;
 let lastState = null;
+let lastBenchResult = null;
 
 const TOP_HEIGHT = 232;
 const BOTTOM_HEIGHT = 184;
+
+function t() {
+  return I18N[currentLang];
+}
+
+function applyLanguage(lang) {
+  currentLang = I18N[lang] ? lang : 'ja';
+  localStorage.setItem('qw_lang', currentLang);
+  document.documentElement.lang = currentLang;
+
+  els.langJa.classList.toggle('active', currentLang === 'ja');
+  els.langEn.classList.toggle('active', currentLang === 'en');
+
+  const dict = t();
+  els.brandSpec.textContent = dict.brandSpec;
+  els.playLabel.textContent = playing ? dict.playLive : dict.playIdle;
+
+  document.querySelectorAll('[data-i18n]').forEach(node => {
+    const key = node.dataset.i18n;
+    if (dict[key]) {
+      node.textContent = dict[key];
+    }
+  });
+
+  if (els.crosshairLine.style.display === 'none' || !els.crosshairLine.style.display) {
+    els.hoverReadout.textContent = dict.hoverIdle;
+  }
+
+  if (lastBenchResult) {
+    const { jsRes, wasmRes } = lastBenchResult;
+    els.benchSummary.textContent = dict.benchDone;
+    els.benchRatio.textContent = wasmRes.elapsedMs < jsRes.elapsedMs
+      ? dict.fasterWasm((jsRes.elapsedMs / wasmRes.elapsedMs).toFixed(2))
+      : dict.fasterJs((wasmRes.elapsedMs / jsRes.elapsedMs).toFixed(2));
+  }
+
+  if (lastState) {
+    renderState(lastState);
+  }
+}
 
 function getPlotDimensions() {
   const stageWidth = Math.max(340, Math.floor(els.plotsStage.clientWidth - 20));
@@ -156,28 +323,29 @@ function formatKiB(bytes) {
 function renderState(state) {
   if (!state) return;
   lastState = state;
+  const dict = t();
   const sec = (state.now_ms / 1000).toFixed(1);
   els.kpiTime.textContent = `${sec} s`;
-  els.kpiTicks.textContent = `${state.tick_count} ticks · ${currentTarget.toUpperCase()}`;
+  els.kpiTicks.textContent = dict.ticksFmt(state.tick_count, currentTarget.toUpperCase());
 
   els.kpiWire.textContent = `${state.total_wire_records} rec`;
   els.kpiWireBytes.textContent = `${formatKiB(state.total_wire_bytes)} · ${state.datagram_events} dgram`;
 
-  els.kpiBatches.textContent = `${state.decoded_batches} batches`;
+  els.kpiBatches.textContent = dict.batchesFmt(state.decoded_batches);
   els.kpiMtuSub.textContent = `MTU ${state.mtu} B · StreamReader`;
 
-  els.kpiRows.textContent = `${state.ingested_rows} rows`;
-  els.kpiResets.textContent = `${state.reset_at_events} partial resets (0x53)`;
+  els.kpiRows.textContent = dict.rowsFmt(state.ingested_rows);
+  els.kpiResets.textContent = dict.resetsFmt(state.reset_at_events);
 
   const isBlocked = state.queued_client_bytes > 0;
   els.cellFlow.classList.toggle('is-blocked', isBlocked);
   els.kpiFlow.textContent = isBlocked
-    ? `BLOCKED (${formatKiB(state.queued_client_bytes)})`
-    : 'NOMINAL';
+    ? dict.blockedFmt(formatKiB(state.queued_client_bytes))
+    : dict.nominal;
   els.kpiCreditSub.textContent = `${formatKiB(state.rx_consumed_bytes)} / ${formatKiB(state.server_max_data)}`;
 
   els.kpiRtt.textContent = `${state.last_rtt_ms.toFixed(2)} ms`;
-  els.kpiPongSub.textContent = `Pong #${state.last_pong_id} · ${state.blocked_events} stalls`;
+  els.kpiPongSub.textContent = dict.pongFmt(state.last_pong_id, state.blocked_events);
 
   els.chkAutoGrant.checked = Boolean(state.auto_grant);
   els.rngMtu.value = String(state.mtu);
@@ -186,7 +354,7 @@ function renderState(state) {
   els.btnResetZoom.hidden = !state.zoom;
 
   // Wire events
-  els.lblEventCount.textContent = `${state.events.length} recent`;
+  els.lblEventCount.textContent = dict.recentFmt(state.events.length);
   els.eventLog.innerHTML = '';
   for (const ev of state.events) {
     const row = document.createElement('div');
@@ -240,9 +408,11 @@ function renderState(state) {
     }
   }
 
-  els.sqlPlanBox.textContent =
-    `-- Logical Plan (${sql.row_count} rows)\n${sql.logical_plan || '(none)'}\n\n` +
-    `-- Physical Plan (Vectorized)\n${sql.physical_plan || '(none)'}`;
+  els.sqlPlanBox.textContent = dict.planHeader(
+    sql.row_count,
+    sql.logical_plan,
+    sql.physical_plan,
+  );
 }
 
 function paintAll(state) {
@@ -272,7 +442,7 @@ function startPlayback() {
   if (playing) return;
   playing = true;
   els.playLed.classList.add('live');
-  els.playLabel.textContent = 'Pause Stream';
+  els.playLabel.textContent = t().playLive;
   timerId = window.setInterval(() => {
     if (!runtime) return;
     paintAll(runtime.tick(1));
@@ -282,12 +452,16 @@ function startPlayback() {
 function stopPlayback() {
   playing = false;
   els.playLed.classList.remove('live');
-  els.playLabel.textContent = 'Live Stream';
+  els.playLabel.textContent = t().playIdle;
   if (timerId !== null) {
     clearInterval(timerId);
     timerId = null;
   }
 }
+
+// Language Switchers
+els.langJa.addEventListener('click', () => applyLanguage('ja'));
+els.langEn.addEventListener('click', () => applyLanguage('en'));
 
 // Transport & Runtime Event Listeners
 els.btnPlay.addEventListener('click', () => {
@@ -401,20 +575,20 @@ els.btnExportArrow.addEventListener('click', () => {
 
 // Head-to-Head JS vs Wasm-GC Benchmark
 els.btnBench.addEventListener('click', async () => {
+  const dict = t();
   els.benchPanel.classList.add('visible');
-  els.benchSummary.textContent = 'Benchmarking JS & Wasm-GC (160 batches each)…';
+  els.benchSummary.textContent = dict.benchRunning;
   els.btnBench.disabled = true;
   try {
     const jsRt = await createQuackWireRuntime('js');
     const wasmRt = await createQuackWireRuntime('wasm-gc');
-    // Warmup
     jsRt.bench(12);
     wasmRt.bench(12);
 
     const jsRes = jsRt.bench(160);
     const wasmRes = wasmRt.bench(160);
+    lastBenchResult = { jsRes, wasmRes };
 
-    // Restore current active runtime state cleanly
     const { width, topH, botH, dpr } = getPlotDimensions();
     let restored = runtime.init(width, topH, botH, dpr, Math.max(24, Number(lastState?.tick_count || 24)));
     restored = runtime.runSql(els.sqlInput.value);
@@ -434,10 +608,10 @@ els.btnBench.addEventListener('click', async () => {
 
     els.benchParity.textContent = jsRes.rows === wasmRes.rows ? `${jsRes.rows} rows OK` : 'MISMATCH';
     const faster = wasmRes.elapsedMs < jsRes.elapsedMs
-      ? `Wasm-GC ${(jsRes.elapsedMs / wasmRes.elapsedMs).toFixed(2)}x faster`
-      : `JS ${(wasmRes.elapsedMs / jsRes.elapsedMs).toFixed(2)}x faster`;
+      ? t().fasterWasm((jsRes.elapsedMs / wasmRes.elapsedMs).toFixed(2))
+      : t().fasterJs((wasmRes.elapsedMs / jsRes.elapsedMs).toFixed(2));
     els.benchRatio.textContent = faster;
-    els.benchSummary.textContent = `Completed 160 Arrow-over-QMux batches + SQL + uPlot render`;
+    els.benchSummary.textContent = t().benchDone;
   } finally {
     els.btnBench.disabled = false;
   }
@@ -460,7 +634,7 @@ els.plotsStage.addEventListener('mousemove', ev => {
   if (!info || !info.active) {
     els.crosshairLine.style.display = 'none';
     if (dragStartCssX === null) {
-      els.hoverReadout.textContent = 'Hover plot to inspect coordinates';
+      els.hoverReadout.textContent = t().hoverIdle;
     }
     return;
   }
@@ -471,8 +645,12 @@ els.plotsStage.addEventListener('mousemove', ev => {
   const rawTxt = info.raw_temp === null ? 'NULL' : `${info.raw_temp.toFixed(2)}°C`;
   const sqlTxt = info.sql_smooth === null ? '—' : `${info.sql_smooth.toFixed(2)}°C`;
   const credTxt = info.credit_kib === null ? '—' : `${info.credit_kib.toFixed(1)} KiB`;
-  els.hoverReadout.textContent =
-    `t=${info.time_s.toFixed(1)}s · Raw ${rawTxt} · SQL ${sqlTxt} · Credit ${credTxt}`;
+  els.hoverReadout.textContent = t().hoverFmt(
+    info.time_s.toFixed(1),
+    rawTxt,
+    sqlTxt,
+    credTxt,
+  );
 
   if (dragStartCssX !== null) {
     const left = Math.min(dragStartCssX, cssX);
@@ -486,7 +664,7 @@ els.plotsStage.addEventListener('mousemove', ev => {
 els.plotsStage.addEventListener('mouseleave', () => {
   els.crosshairLine.style.display = 'none';
   if (dragStartCssX === null) {
-    els.hoverReadout.textContent = 'Hover plot to inspect coordinates';
+    els.hoverReadout.textContent = t().hoverIdle;
   }
 });
 
@@ -543,4 +721,5 @@ window.addEventListener('resize', () => {
 
 // Boot initial view
 els.sqlInput.value = SQL_PRESETS.summary;
+applyLanguage(currentLang);
 await switchTarget('js');

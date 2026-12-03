@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,25 +7,30 @@
   <meta name="description" content="Browser-native flight telemetry bench combining QMux draft-02 stream multiplexing, Apache Arrow IPC V5, pure-MoonBit vectorized SQL, and uPlot.mbt across JS and Wasm-GC targets.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./index.css">
 </head>
 <body>
   <header class="instrument-header">
     <div class="brand-group">
       <h1>QuackWire Flight Recorder</h1>
-      <span class="brand-spec">QMux draft-02 · Arrow IPC V5 · duckdb.mbt/engine · uPlot.mbt</span>
+      <span class="brand-spec" id="brand-spec">QMux draft-02 · Arrow IPC V5 · duckdb.mbt/engine · uPlot.mbt</span>
     </div>
 
     <div class="header-controls">
+      <div class="control-cluster" role="group" aria-label="Language">
+        <button id="lang-ja" class="segmented-btn active" type="button" data-lang="ja">日本語</button>
+        <button id="lang-en" class="segmented-btn" type="button" data-lang="en">EN</button>
+      </div>
+
       <div class="control-cluster" role="group" aria-label="Transport Playback">
         <button id="btn-play" class="btn-primary" type="button">
           <span id="play-led" class="led"></span>
-          <span id="play-label">Live Stream</span>
+          <span id="play-label">ライブ配信</span>
         </button>
-        <button id="btn-step" type="button">Step +1</button>
-        <button id="btn-step-10" type="button">Burst +10</button>
-        <button id="btn-reset" type="button">Reset</button>
+        <button id="btn-step" type="button" data-i18n="step1">+1 コマ</button>
+        <button id="btn-step-10" type="button" data-i18n="step10">+10 連続</button>
+        <button id="btn-reset" type="button" data-i18n="reset">リセット</button>
       </div>
 
       <div class="control-cluster" role="group" aria-label="MoonBit Target Runtime">
@@ -33,41 +38,41 @@
         <button id="runtime-wasm-gc" class="segmented-btn" type="button" data-target="wasm-gc">MoonBit Wasm-GC</button>
       </div>
 
-      <button id="btn-benchmark" type="button">JS vs Wasm-GC Bench</button>
-      <button id="btn-export-arrow" class="btn-cobalt" type="button">Export .arrow</button>
+      <button id="btn-benchmark" type="button" data-i18n="benchBtn">JS vs Wasm-GC 速度比較</button>
+      <button id="btn-export-arrow" class="btn-cobalt" type="button" data-i18n="exportBtn">.arrow 出力</button>
     </div>
   </header>
 
   <section class="kpi-strip" aria-label="Flight Recorder Telemetry Counters">
     <div class="kpi-cell" id="cell-time">
-      <span class="kpi-label">Flight Clock</span>
+      <span class="kpi-label" data-i18n="kpiClock">フライト時刻</span>
       <span class="kpi-value" id="kpi-time">0.0 s</span>
-      <span class="kpi-sub" id="kpi-ticks">0 ticks · JS target</span>
+      <span class="kpi-sub" id="kpi-ticks">0 ticks · JS</span>
     </div>
     <div class="kpi-cell">
-      <span class="kpi-label">QMux Wire Pipe</span>
+      <span class="kpi-label" data-i18n="kpiWire">QMux 通信パイプ</span>
       <span class="kpi-value" id="kpi-wire">0 rec</span>
-      <span class="kpi-sub" id="kpi-wire-bytes">0.0 KiB · 0 datagrams</span>
+      <span class="kpi-sub" id="kpi-wire-bytes">0.0 KiB · 0 dgram</span>
     </div>
     <div class="kpi-cell">
-      <span class="kpi-label">Arrow IPC V5</span>
+      <span class="kpi-label" data-i18n="kpiArrow">Arrow IPC バッチ</span>
       <span class="kpi-value" id="kpi-batches">0 batches</span>
       <span class="kpi-sub" id="kpi-mtu-sub">MTU 512 B · StreamReader</span>
     </div>
     <div class="kpi-cell">
-      <span class="kpi-label">SQL Columnar Rows</span>
+      <span class="kpi-label" data-i18n="kpiSqlRows">SQL 蓄積データ</span>
       <span class="kpi-value" id="kpi-rows">0 rows</span>
       <span class="kpi-sub" id="kpi-resets">0 partial resets (0x53)</span>
     </div>
     <div class="kpi-cell" id="cell-flow">
-      <span class="kpi-label">Flow Credit Window</span>
+      <span class="kpi-label" data-i18n="kpiFlow">受信枠（フロー制御）</span>
       <span class="kpi-value" id="kpi-flow">NOMINAL</span>
       <span class="kpi-sub" id="kpi-credit-sub">0.0 / 14.0 KiB</span>
     </div>
     <div class="kpi-cell">
-      <span class="kpi-label">QX_PING Probe</span>
+      <span class="kpi-label" data-i18n="kpiPing">QX_PING 往復遅延</span>
       <span class="kpi-value" id="kpi-rtt">0.40 ms</span>
-      <span class="kpi-sub" id="kpi-pong-sub">Pong #0 · 0 blocked</span>
+      <span class="kpi-sub" id="kpi-pong-sub">Pong #0 · 0 stalls</span>
     </div>
   </section>
 
@@ -75,41 +80,41 @@
     <aside class="left-rack" aria-label="QMux Link Controls and Wire Inspector">
       <section class="panel">
         <div class="panel-header">
-          <h2 class="panel-title">QMux Flow &amp; Fault Injection</h2>
+          <h2 class="panel-title" data-i18n="rackTitle">QMux 流量制御 ＆ 障害実験</h2>
           <span class="panel-tag">draft-ietf-quic-qmux-02</span>
         </div>
         <div class="rack-body">
           <div class="switch-row">
             <div class="switch-meta">
-              <span class="switch-title">Auto MAX_DATA Sliding Window</span>
-              <span class="switch-hint">Disable to starve receiver credit &amp; trigger DATA_BLOCKED</span>
+              <span class="switch-title" data-i18n="autoGrantTitle">受信枠の自動拡張 (Auto MAX_DATA)</span>
+              <span class="switch-hint" data-i18n="autoGrantHint">オフにすると受信枠が尽きて通信詰まり (DATA_BLOCKED) が起きます</span>
             </div>
             <input id="chk-auto-grant" type="checkbox" checked aria-label="Auto MAX_DATA Sliding Window">
           </div>
 
           <div class="slider-row">
             <div class="slider-label-bar">
-              <span>QMux Record Slice MTU</span>
+              <span data-i18n="mtuLabel">1回に送る分割サイズ (MTU)</span>
               <strong class="tabular" id="lbl-mtu">512 B</strong>
             </div>
             <input id="rng-mtu" type="range" min="64" max="2048" step="64" value="512">
           </div>
 
           <div class="action-grid">
-            <button id="btn-stall-demo" class="btn-vermilion span-2" type="button">
-              Simulate Credit Exhaustion (DATA_BLOCKED)
+            <button id="btn-stall-demo" class="btn-vermilion span-2" type="button" data-i18n="btnStall">
+              受信枠を枯渇させて詰まらせる (DATA_BLOCKED)
             </button>
-            <button id="btn-grant-credit" class="btn-emerald span-2" type="button">
-              Grant +64 KiB MAX_DATA Credit
+            <button id="btn-grant-credit" class="btn-emerald span-2" type="button" data-i18n="btnGrant">
+              受信枠を +64 KiB 広げて一気に流す
             </button>
-            <button id="btn-reset-at" type="button" title="Write valid Arrow IPC prefix + corrupt tail, then abort tail with RESET_STREAM_AT">
-              RESET_STREAM_AT
+            <button id="btn-reset-at" type="button" data-i18n="btnResetAt">
+              途中リセット実験
             </button>
-            <button id="btn-dropout" type="button" title="Emit Arrow validity-bitmap NULLs for 3 ticks">
-              Inject NULL Gap
+            <button id="btn-dropout" type="button" data-i18n="btnDropout">
+              センサー瞬断 (NULL)
             </button>
-            <button id="btn-ping" class="span-2" type="button">
-              Send QX_PING Latency Frame
+            <button id="btn-ping" class="span-2" type="button" data-i18n="btnPing">
+              往復遅延プローブ送信 (QX_PING)
             </button>
           </div>
         </div>
@@ -117,15 +122,15 @@
 
       <section class="panel">
         <div class="panel-header">
-          <h2 class="panel-title">QMux Protocol Event Log</h2>
-          <span class="panel-tag" id="lbl-event-count">Latest frames</span>
+          <h2 class="panel-title" data-i18n="eventLogTitle">QMux プロトコル通信ログ</h2>
+          <span class="panel-tag" id="lbl-event-count">Latest</span>
         </div>
         <div class="event-list" id="event-log" role="log" aria-live="polite"></div>
       </section>
 
       <section class="panel">
         <div class="panel-header">
-          <h2 class="panel-title">Last Wire Record Hex</h2>
+          <h2 class="panel-title" data-i18n="wireHexTitle">直近ワイヤレコード (16進ダンプ)</h2>
           <span class="panel-tag tabular" id="lbl-wire-len">0 B</span>
         </div>
         <pre class="hex-box" id="wire-hex">Waiting for wire traffic…</pre>
@@ -135,33 +140,33 @@
     <div class="right-deck">
       <section class="panel" aria-label="Synchronized uPlot.mbt Oscilloscope">
         <div class="panel-header">
-          <h2 class="panel-title">Dual Synchronized uPlot.mbt Canvas (RGBA8 Pixel Pipeline)</h2>
-          <span class="panel-tag" id="lbl-zoom-hint">Drag horizontally on plot to zoom · Double-click to reset</span>
+          <h2 class="panel-title" data-i18n="plotPanelTitle">uPlot.mbt 上下同期オシロスコープ（MoonBit RGBA8 描画）</h2>
+          <span class="panel-tag" id="lbl-zoom-hint" data-i18n="zoomHint">横にドラッグで拡大 · ダブルクリックで全体表示</span>
         </div>
 
         <div class="plot-toolbar">
           <div class="legend-items">
             <span class="legend-item">
               <span class="swatch" style="background:#005adc"></span>
-              Propulsion °C (Linear, NULL splits)
+              <span data-i18n="legRaw">推進系温度 °C（直線・欠損で途切れる）</span>
             </span>
             <span class="legend-item">
               <span class="swatch" style="background:#d94e1f"></span>
-              SQL 6-Tick Rolling Avg (span_gaps)
+              <span data-i18n="legSmooth">SQL 6点移動平均（欠損を補間）</span>
             </span>
             <span class="legend-item">
               <span class="swatch step" style="color:#0f7b55"></span>
-              MAX_DATA Credit Ceiling (StepAfter)
+              <span data-i18n="legCredit">MAX_DATA 受信枠上限（階段線）</span>
             </span>
             <span class="legend-item">
               <span class="swatch step" style="color:#16191f"></span>
-              Consumed + Queued Load (StepAfter)
+              <span data-i18n="legLoad">受信済み＋待機データ量（階段線）</span>
             </span>
           </div>
 
           <div class="readout-bar">
-            <span id="hover-readout">Hover plot to inspect coordinates</span>
-            <button id="btn-reset-zoom" type="button" hidden>Reset Zoom</button>
+            <span id="hover-readout">グラフにマウスを乗せると数値を表示</span>
+            <button id="btn-reset-zoom" type="button" hidden data-i18n="resetZoom">拡大解除</button>
           </div>
         </div>
 
@@ -178,8 +183,8 @@
         </div>
 
         <div class="bench-panel" id="bench-panel">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong style="font-size:12px;">160-Batch Full Pipeline Microbenchmark (Arrow IPC + QMux + SQL + uPlot RGBA8)</strong>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:12px;" data-i18n="benchTitle">160バッチ通しベンチマーク（Arrow梱包 + QMux通信 + SQL集計 + uPlot描画）</strong>
             <span class="tabular" id="bench-summary" style="font-size:12px;color:var(--ink-secondary);">Running…</span>
           </div>
           <div class="bench-grid" id="bench-grid">
@@ -196,9 +201,9 @@
               <div class="bench-bar-track"><div class="bench-bar-fill wasm" id="bench-wasm-bar" style="width:0%"></div></div>
             </div>
             <div class="bench-card">
-              <div class="kpi-label">Pipeline Parity</div>
+              <div class="kpi-label" data-i18n="benchParityLabel">計算結果の一致確認</div>
               <div class="kpi-value" id="bench-parity">—</div>
-              <div class="kpi-sub" id="bench-ratio">Identical MoonBit source</div>
+              <div class="kpi-sub" id="bench-ratio">—</div>
             </div>
           </div>
         </div>
@@ -206,32 +211,32 @@
 
       <section class="panel" aria-label="Pure-MoonBit Vectorized SQL Workbench">
         <div class="panel-header">
-          <h2 class="panel-title">Pure-MoonBit Vectorized SQL Workbench (f4ah6o/duckdb/engine)</h2>
+          <h2 class="panel-title" data-i18n="sqlPanelTitle">Pure-MoonBit 列指向 SQL ワークベンチ (f4ah6o/duckdb/engine)</h2>
           <span class="panel-tag" id="lbl-sql-meta">Tables: telemetry, qmux_events · Macros: zscore(), kb()</span>
         </div>
 
         <div class="sql-body">
           <div class="preset-bar" role="group" aria-label="SQL Query Presets">
-            <button class="preset-btn active" id="preset-summary" data-preset="summary" type="button">
-              1. Subsystem Summary
+            <button class="preset-btn active" id="preset-summary" data-preset="summary" type="button" data-i18n="preset1">
+              1. 装置ごとの集計
             </button>
-            <button class="preset-btn" id="preset-macro" data-preset="macro" type="button">
-              2. CREATE MACRO Z-Score
+            <button class="preset-btn" id="preset-macro" data-preset="macro" type="button" data-i18n="preset2">
+              2. CREATE MACRO 異常度判定
             </button>
-            <button class="preset-btn" id="preset-percent" data-preset="percent" type="button">
-              3. LIMIT 5% Thermal Spikes
+            <button class="preset-btn" id="preset-percent" data-preset="percent" type="button" data-i18n="preset3">
+              3. LIMIT 5% 高温スパイク抽出
             </button>
-            <button class="preset-btn" id="preset-recursive" data-preset="recursive" type="button">
-              4. WITH RECURSIVE Wire Trace
+            <button class="preset-btn" id="preset-recursive" data-preset="recursive" type="button" data-i18n="preset4">
+              4. WITH RECURSIVE 通信連鎖追跡
             </button>
-            <button class="preset-btn" id="preset-window" data-preset="window" type="button">
-              5. Window LAG &amp; Fault Delta
+            <button class="preset-btn" id="preset-window" data-preset="window" type="button" data-i18n="preset5">
+              5. Window LAG 前回値との差
             </button>
           </div>
 
           <div class="sql-editor-row">
             <textarea id="sql-input" spellcheck="false" aria-label="SQL Query Input"></textarea>
-            <button id="btn-run-sql" class="btn-primary" type="button">Execute SQL</button>
+            <button id="btn-run-sql" class="btn-primary" type="button" data-i18n="runSqlBtn">SQL 実行</button>
           </div>
 
           <div id="sql-error-box" class="sql-error" hidden></div>
