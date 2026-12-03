@@ -37,8 +37,8 @@ pub fn default_sql_preset() -> String {
 }
 
 ///|
-pub fn FlightRecorder::new() -> FlightRecorder raise {
-  let link = LinkLab::new(initial_max_data=14336L)
+pub fn FlightRecorder::new(role~ : LinkRole = Loopback) -> FlightRecorder raise {
+  let link = LinkLab::new(initial_max_data=14336L, role~)
   let db = init_analytics_db()
   let charts = ChartDeck::new()
   let preset = default_sql_preset()
@@ -79,7 +79,7 @@ pub fn FlightRecorder::reset(self : FlightRecorder) -> Unit raise {
   let th = self.charts.top_height
   let bh = self.charts.bottom_height
   let dpr = self.charts.dpr
-  self.link = LinkLab::new(initial_max_data=14336L)
+  self.link = LinkLab::new(initial_max_data=14336L, role=self.link.role)
   self.db = init_analytics_db()
   self.tick_count = 0L
   self.now_ms = 0L
@@ -176,6 +176,18 @@ fn FlightRecorder::consume_completed_streams(
       }
       let rows = ingest_arrow_batch(self.db, stream_id, batch)
       self.ingested_rows_count = self.ingested_rows_count + rows.to_int64()
+      if self.link.role == Receiver {
+        let timestamps = @arrow.PrimitiveArray::signed(batch.columns[0])
+        let channels = @arrow.PrimitiveArray::signed(batch.columns[1])
+        let metrics = @arrow.PrimitiveArray::float64(batch.columns[3])
+        for row = 0L; row < batch.num_rows; row = row + 1L {
+          if channels.get(row) is Some(0L) && timestamps.get(row) is Some(ts) {
+            self.now_ms = ts
+            self.tick_count = self.tick_count + 1L
+            self.append_point(ts, metrics.get(row))
+          }
+        }
+      }
     }
   }
 }
@@ -218,10 +230,13 @@ pub fn FlightRecorder::step_ticks(
     }
     let samples = self.synthesize_samples(self.now_ms, is_dropout)
     let (ipc_bytes, _) = encode_telemetry_stream(samples)
-    let (_, completed, delta_events) = self.link.enqueue_ipc_stream(
+    let (stream, completed, delta_events) = self.link.enqueue_ipc_stream(
       ipc_bytes,
       self.now_ms,
     )
+    if self.link.role == Sender && stream is None {
+      raise WireError("No stream credit for telemetry")
+    }
     self.consume_completed_streams(completed)
     let queued = self.link.queued_client_bytes()
     self.event_seq = ingest_qmux_events(
@@ -246,26 +261,8 @@ pub fn FlightRecorder::step_ticks(
       )
     }
 
-    let sec = self.now_ms.to_double() / 1000.0
-    let raw_sample : @uplot.Sample = match samples[0].metric {
-      Some(v) => Value(v)
-      None => Null
-    }
-    let credit_kib = self.link.server_max_data.to_double() / 1024.0
-    let used_kib = (self.link.rx_consumed_bytes + queued).to_double() / 1024.0
-    self.timeline_ts_ms.push(self.now_ms)
-    self.timeline_sec.push(sec)
-    self.series_raw_temp.push(raw_sample)
-    self.series_sql_smooth.push(Null)
-    self.series_credit_kib.push(Value(credit_kib))
-    self.series_used_kib.push(Value(used_kib))
-    if self.timeline_sec.length() > 240 {
-      ignore(self.timeline_ts_ms.remove(0))
-      ignore(self.timeline_sec.remove(0))
-      ignore(self.series_raw_temp.remove(0))
-      ignore(self.series_sql_smooth.remove(0))
-      ignore(self.series_credit_kib.remove(0))
-      ignore(self.series_used_kib.remove(0))
+    if self.link.role == Loopback {
+      self.append_point(self.now_ms, samples[0].metric)
     }
   }
   if refresh {
@@ -321,21 +318,9 @@ pub fn FlightRecorder::trigger_reset_at_demo(
     self.link.server_max_data,
     queued,
   )
-  let sec = self.now_ms.to_double() / 1000.0
-  let raw_sample : @uplot.Sample = match samples[0].metric {
-    Some(v) => Value(v)
-    None => Null
+  if self.link.role == Loopback {
+    self.append_point(self.now_ms, samples[0].metric)
   }
-  self.timeline_ts_ms.push(self.now_ms)
-  self.timeline_sec.push(sec)
-  self.series_raw_temp.push(raw_sample)
-  self.series_sql_smooth.push(Null)
-  self.series_credit_kib.push(
-    Value(self.link.server_max_data.to_double() / 1024.0),
-  )
-  self.series_used_kib.push(
-    Value((self.link.rx_consumed_bytes + queued).to_double() / 1024.0),
-  )
   self.refresh_visuals()
 }
 
@@ -446,4 +431,66 @@ pub fn run_headless_workload(
     ignore(bot.draw())
   }
   rec.ingested_rows_count.to_int()
+}
+
+///|
+fn FlightRecorder::append_point(
+  self : FlightRecorder,
+  ts_ms : Int64,
+  metric : Double?,
+) -> Unit {
+  let sec = ts_ms.to_double() / 1000.0
+  let raw_sample : @uplot.Sample = match metric {
+    Some(v) => Value(v)
+    None => Null
+  }
+  let credit_kib = self.link.server_max_data.to_double() / 1024.0
+  let used_kib = (self.link.rx_consumed_bytes + self.link.queued_client_bytes()).to_double() /
+    1024.0
+  self.timeline_ts_ms.push(ts_ms)
+  self.timeline_sec.push(sec)
+  self.series_raw_temp.push(raw_sample)
+  self.series_sql_smooth.push(Null)
+  self.series_credit_kib.push(Value(credit_kib))
+  self.series_used_kib.push(Value(used_kib))
+  if self.timeline_sec.length() > 240 {
+    ignore(self.timeline_ts_ms.remove(0))
+    ignore(self.timeline_sec.remove(0))
+    ignore(self.series_raw_temp.remove(0))
+    ignore(self.series_sql_smooth.remove(0))
+    ignore(self.series_credit_kib.remove(0))
+    ignore(self.series_used_kib.remove(0))
+  }
+}
+
+///|
+pub fn FlightRecorder::receive_wire(
+  self : FlightRecorder,
+  record : Bytes,
+  elapsed_ms : Int64,
+) -> Unit raise {
+  let (completed, events) = self.link.receive_record(
+    record,
+    elapsed_ms,
+    self.now_ms,
+  )
+  self.consume_completed_streams(completed)
+  self.event_seq = ingest_qmux_events(
+    self.db,
+    self.event_seq,
+    events,
+    self.link.server_max_data,
+    self.link.queued_client_bytes(),
+  )
+  if self.link.role == Receiver && (!completed.is_empty() || !events.is_empty()) {
+    self.refresh_visuals()
+  }
+}
+
+///|
+pub fn FlightRecorder::send_wire_ping(
+  self : FlightRecorder,
+  elapsed_ms : Int64,
+) -> Unit raise {
+  ignore(self.link.send_ping_probe(elapsed_ms))
 }

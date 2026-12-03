@@ -76,16 +76,20 @@ pub(all) struct FlightRecorder {
 }
 pub fn FlightRecorder::execute_user_sql(Self, String) -> SqlQueryReport
 pub fn FlightRecorder::manual_grant_credit(Self, Int64) -> Unit raise
-pub fn FlightRecorder::new() -> Self raise
+pub fn FlightRecorder::new(role? : LinkRole) -> Self raise
+pub fn FlightRecorder::receive_wire(Self, Bytes, Int64) -> Unit raise
 pub fn FlightRecorder::reset(Self) -> Unit raise
 pub fn FlightRecorder::send_ping(Self) -> Unit raise
+pub fn FlightRecorder::send_wire_ping(Self, Int64) -> Unit raise
 pub fn FlightRecorder::state_json(Self) -> @json.Json
 pub fn FlightRecorder::step_ticks(Self, Int32, refresh? : Bool) -> Unit raise
 pub fn FlightRecorder::trigger_reset_at_demo(Self) -> Unit raise
 
 pub(all) struct LinkLab {
-  client : @qmux.Connection
-  server : @qmux.Connection
+  client : @qmux.Connection?
+  server : @qmux.Connection?
+  role : LinkRole
+  mut event_count : Int64
   mut mtu : Int32
   mut auto_grant : Bool
   mut server_max_data : Int64
@@ -108,19 +112,28 @@ pub(all) struct LinkLab {
 pub fn LinkLab::enqueue_ipc_stream(Self, Bytes, Int64) -> (Int64?, Array[(Int64, Bytes)], Array[WireLogEntry]) raise @qmux.QmuxError
 pub fn LinkLab::flush_and_pump(Self, Int64) -> Array[(Int64, Bytes)] raise @qmux.QmuxError
 pub fn LinkLab::grant_credit(Self, Int64, Int64) -> (Array[(Int64, Bytes)], Array[WireLogEntry]) raise @qmux.QmuxError
-pub fn LinkLab::new(initial_max_data? : Int64) -> Self raise @qmux.QmuxError
+pub fn LinkLab::is_ready(Self) -> Bool
+pub fn LinkLab::new(initial_max_data? : Int64, role? : LinkRole) -> Self raise @qmux.QmuxError
 pub fn LinkLab::queued_client_bytes(Self) -> Int64
 pub fn LinkLab::send_heartbeat_datagram(Self, String, Int64) -> Array[WireLogEntry] raise @qmux.QmuxError
 pub fn LinkLab::send_ping_probe(Self, Int64) -> Array[WireLogEntry] raise @qmux.QmuxError
 pub fn LinkLab::set_auto_grant(Self, Bool) -> Unit
 pub fn LinkLab::set_mtu(Self, Int32) -> Unit
-pub fn LinkLab::trigger_partial_reset_burst(Self, Bytes, Int64) -> (Array[(Int64, Bytes)], Array[WireLogEntry]) raise @qmux.QmuxError
+pub fn LinkLab::take_records(Self, Int64) -> Array[Bytes]
+pub fn LinkLab::trigger_partial_reset_burst(Self, Bytes, Int64) -> (Array[(Int64, Bytes)], Array[WireLogEntry]) raise
+
+#derive(Eq)
+pub(all) enum LinkRole {
+  Loopback
+  Sender
+  Receiver
+}
 
 pub(all) struct PendingSend {
   stream_id : Int64
   payload : Bytes
   mut offset : Int32
-  fin : Bool
+  reset_prefix : Int64?
 }
 
 pub(all) struct SqlQueryReport {

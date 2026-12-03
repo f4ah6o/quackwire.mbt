@@ -43,6 +43,22 @@
     </div>
   </header>
 
+  <form id="tab-session-form" class="tab-session">
+    <label><span data-i18n="tabRole">接続モード</span>
+      <select id="tab-role">
+        <option value="loopback" data-i18n="tabLocal">単一タブ</option>
+        <option value="client" data-i18n="tabClient">二タブ · 送信側</option>
+        <option value="server" data-i18n="tabServer">二タブ · 受信側</option>
+      </select>
+    </label>
+    <label><span data-i18n="tabSession">セッション ID</span>
+      <input id="tab-session-id" maxlength="64" required pattern="[A-Za-z0-9_\-]+" value="flight">
+    </label>
+    <button id="tab-connect" type="submit" data-i18n="tabConnect">接続</button>
+    <button id="tab-disconnect" type="button" data-i18n="tabDisconnect">切断</button>
+    <output id="tab-status" role="status"></output>
+  </form>
+
   <section class="kpi-strip" aria-label="Flight Recorder Telemetry Counters">
     <div class="kpi-cell" id="cell-time">
       <span class="kpi-label" data-i18n="kpiClock">フライト時刻</span>

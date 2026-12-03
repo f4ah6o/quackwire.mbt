@@ -12,7 +12,7 @@ pub fn qw_grant_credit(Int32) -> Int32
 
 pub fn qw_hover(Double) -> Int32
 
-pub fn qw_init(Double, Double, Double, Double, Int32) -> Int32
+pub fn qw_init(Double, Double, Double, Double, Int32, Int32) -> Int32
 
 pub fn qw_inject_dropout(Int32) -> Int32
 
@@ -49,6 +49,16 @@ pub fn qw_state_snapshot() -> Int32
 pub fn qw_tick(Int32) -> Int32
 
 pub fn qw_trigger_reset_at() -> Int32
+
+pub fn qw_wire_drain(Double) -> Int32
+
+pub fn qw_wire_ping(Double) -> Int32
+
+pub fn qw_wire_read(Int32) -> Int32
+
+pub fn qw_wire_ready() -> Bool
+
+pub fn qw_wire_receive(Double) -> Int32
 
 // Errors
 

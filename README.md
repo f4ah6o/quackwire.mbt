@@ -32,3 +32,24 @@ moon test --target native -p f4ah6o/quackwire
 npm run build
 npm test
 ```
+
+### Two browser tabs
+
+1. Open the static site twice at the same origin. Choose MoonBit JS or Wasm-GC
+   independently in each tab.
+2. Select **Two tabs · sender** in one tab and **Two tabs · receiver** in the
+   other. Use the same session ID and click **Connect** in both.
+3. Step or start the sender. Run SQL, view charts, and export Arrow from the
+   receiver. Switch off Auto MAX_DATA there and advance the sender to exhaust
+   credit. Grant more credit on the receiver to resume queued streams.
+
+The receiver pairs with one sender. Discovery and transport acknowledgments
+use BroadcastChannel messages. Telemetry and protocol responses travel as
+ordered QMux record bytes. Flight time advances with the simulated samples.
+The sender measures QX_PING round-trip time with its local monotonic clock.
+
+Closing or reloading a tab closes the session. Either side times out after
+30 seconds without peer activity, including when the browser suspends the peer
+for that long. The transport also closes if more than 1 MiB of QMux records
+would be awaiting acknowledgment. Reconnect both tabs to start a new connection
+and capture. Export any retained capture before reconnecting.

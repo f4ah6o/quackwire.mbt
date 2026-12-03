@@ -94,8 +94,8 @@ export async function createQuackWireRuntime(target) {
 
   return {
     target,
-    init(width, topH, botH, dpr, warmupTicks = 24) {
-      return readOutputJson(api.qw_init(width, topH, botH, dpr, warmupTicks));
+    init(width, topH, botH, dpr, warmupTicks = 24, role = 0) {
+      return readOutputJson(api.qw_init(width, topH, botH, dpr, warmupTicks, role));
     },
     reset(warmupTicks = 16) {
       return readOutputJson(api.qw_reset(warmupTicks));
@@ -123,6 +123,26 @@ export async function createQuackWireRuntime(target) {
     },
     sendPing() {
       return readOutputJson(api.qw_send_ping());
+    },
+    wireRecords(elapsedMs) {
+      const count = api.qw_wire_drain(elapsedMs);
+      return Array.from({ length: count }, (_, index) => readOutputBytes(api.qw_wire_read(index)));
+    },
+    receiveWire(records, elapsedMs) {
+      for (const record of records) {
+        writeInput(record);
+        const error = readOutputJson(api.qw_wire_receive(elapsedMs));
+        if (error !== null) throw new Error(error);
+      }
+    },
+    wireReady() {
+      return Boolean(api.qw_wire_ready());
+    },
+    snapshot() {
+      return readOutputJson(api.qw_state_snapshot());
+    },
+    wirePing(elapsedMs) {
+      return readOutputJson(api.qw_wire_ping(elapsedMs));
     },
     runSql(sqlText) {
       writeInput(encoder.encode(sqlText));
