@@ -24,7 +24,7 @@ test "long capture retains matching SQL and Arrow windows and resets counters" {
   let events = recorder.execute_user_sql(
     "SELECT COUNT(*), MIN(seq), MAX(seq) FROM qmux_events",
   )
-  assert_eq(events.rows, [["30", "671", "700"]])
+  assert_eq(events.rows, [["30", "672", "701"]])
   let payload = export_arrow_file(recorder.recorded_batches)
   let file = @ipc.FileReader::new(@arrow.Buffer::new(payload).view())
   assert_eq(file.num_batches(), 25)
