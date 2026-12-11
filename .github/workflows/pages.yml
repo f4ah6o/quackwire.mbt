@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: f4ah6o/quack.mbt
-          ref: 88cb1aea0fbeca21080f446a21a0dae04331a0f4
+          ref: 21cb3485611eef8e06b2f4aabfac6da491973540
           path: .quack-sql
           persist-credentials: false
 
