@@ -173,27 +173,44 @@ pub fn ingest_qmux_events(
   entries : Array[WireLogEntry],
   credit_limit : Int64,
   queued_bytes : Int64,
-) -> Int64 {
-  guard db.find_table("qmux_events") is Some(table) else { return seq_base }
-  let mut seq = seq_base
-  for e in entries {
-    seq = seq + 1L
-    let row : Array[@engine.Scalar] = [
-      Int(seq),
-      Int(e.ts_ms),
-      Int(e.stream_id),
-      String(e.kind),
-      Int(e.bytes),
-      Int(credit_limit),
-      Int(queued_bytes),
-    ]
-    table.pending.push(row)
-    table.pending_rowids.push(table.next_rowid)
-    table.next_rowid = table.next_rowid + 1L
-    table.typed_dirty = true
+) -> Int64 raise @arrow.ArrowError {
+  let rows = entries.length()
+  if rows == 0 {
+    return seq_base
   }
-  table.flush()
-  seq
+  let seqs = FixedArray::makei(rows, i => seq_base + (i + 1).to_int64())
+  let ts_ms = FixedArray::makei(rows, i => entries[i].ts_ms)
+  let stream_ids = FixedArray::makei(rows, i => entries[i].stream_id)
+  let kinds = Array::makei(rows, i => entries[i].kind)
+  let bytes = FixedArray::makei(rows, i => entries[i].bytes)
+  let credits = FixedArray::make(rows, credit_limit)
+  let queued = FixedArray::make(rows, queued_bytes)
+  let types : Array[@engine.LogicalType] = [
+    BigInt,
+    BigInt,
+    BigInt,
+    Varchar,
+    BigInt,
+    BigInt,
+    BigInt,
+  ]
+  let columns : Array[@engine.Column] = [
+    @engine.Column::from_data(BigInt, @engine.ColumnData::Int64(seqs)),
+    @engine.Column::from_data(BigInt, @engine.ColumnData::Int64(ts_ms)),
+    @engine.Column::from_data(BigInt, @engine.ColumnData::Int64(stream_ids)),
+    @engine.Column::from_data(Varchar, @engine.ColumnData::Varchar(kinds)),
+    @engine.Column::from_data(BigInt, @engine.ColumnData::Int64(bytes)),
+    @engine.Column::from_data(BigInt, @engine.ColumnData::Int64(credits)),
+    @engine.Column::from_data(BigInt, @engine.ColumnData::Int64(queued)),
+  ]
+  let chunk : @engine.Chunk = { types, columns, row_count: rows, }
+  let names = [
+    "seq", "ts_ms", "stream_id", "kind", "bytes", "credit_limit", "queued_bytes",
+  ]
+  match db.append_chunk("qmux_events", names, chunk) {
+    Ok(appended) => seq_base + appended.to_int64()
+    Err(detail) => raise Invalid(detail)
+  }
 }
 
 ///|
@@ -224,28 +241,7 @@ fn split_sql_statements(script : String) -> Array[String] {
 
 ///|
 fn describe_plans(db : @engine.Database, sql : String) -> (String, String) {
-  match @engine.parse_sql(sql) {
-    Ok(Select(stmt)) =>
-      try {
-        let logical = @engine.plan_select(db, stmt)
-        let physical = @engine.optimize_physical(
-          @engine.compile_physical(logical),
-        )
-        (logical.describe(), physical.describe())
-      } catch {
-        _ =>
-          (
-            "SelectStmt (evaluated via CTE / macro expansion path)", "Vectorized chunk pipeline (macro / recursive CTE lowered at execution)",
-          )
-      }
-    Ok(CreateMacro(name~, params~, body~, ..)) =>
-      (
-        "CreateMacro(" + name + "(" + params.join(", ") + "))",
-        "Catalog::register_macro -> " + body,
-      )
-    Ok(_) => ("DDL / Session Statement", "Catalog mutation")
-    Err(err) => ("Parse error: " + err.message(), "")
-  }
+  db.describe_plans(sql)
 }
 
 ///|
