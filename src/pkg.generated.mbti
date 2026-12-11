@@ -23,7 +23,7 @@ pub fn hex_preview(Bytes, Int32) -> String
 
 pub fn ingest_arrow_batch(@engine.Database, Int64, @arrow.RecordBatch) -> Int32 raise @arrow.ArrowError
 
-pub fn ingest_qmux_events(@engine.Database, Int64, Array[WireLogEntry], Int64, Int64) -> Int64
+pub fn ingest_qmux_events(@engine.Database, Int64, Array[WireLogEntry], Int64, Int64) -> Int64 raise @arrow.ArrowError
 
 pub fn init_analytics_db(vector_size? : Int32) -> @engine.Database
 

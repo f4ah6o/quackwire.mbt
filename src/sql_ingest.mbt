@@ -173,7 +173,7 @@ pub fn ingest_qmux_events(
   entries : Array[WireLogEntry],
   credit_limit : Int64,
   queued_bytes : Int64,
-) -> Int64 {
+) -> Int64 raise @arrow.ArrowError {
   let rows = entries.length()
   if rows == 0 {
     return seq_base
@@ -209,7 +209,7 @@ pub fn ingest_qmux_events(
   ]
   match db.append_chunk("qmux_events", names, chunk) {
     Ok(appended) => seq_base + appended.to_int64()
-    Err(_) => seq_base
+    Err(detail) => raise Invalid(detail)
   }
 }
 
