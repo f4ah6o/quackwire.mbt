@@ -20,16 +20,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
       - name: Check out the Quack SQL console
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: f4ah6o/quack.mbt
           ref: 21cb3485611eef8e06b2f4aabfac6da491973540
@@ -67,9 +67,9 @@ jobs:
           bash scripts/setup-workspace.sh
           node scripts/build-browser.mjs ../dist/quack
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
         if: github.event_name != 'pull_request'
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:
           path: dist
@@ -84,4 +84,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
